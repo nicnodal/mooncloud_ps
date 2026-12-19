@@ -6,7 +6,10 @@
 //   'frame' (default) 4 horizon strips (el 0..bandDeg) pinwheeled around the
 //                     edge + a stereographic cap (el bandDeg..90) in the middle,
 //                     8 px gutters at 4096. 40.6 texels/deg across 0-10 deg.
-//   'disc'            one stereographic disc, zenith centred, horizon on the edge.
+//   'disc'            one stereographic disc, zenith centred, horizon on the edge
+//                     (or skirtDeg below it). centre: 'nadir' flips it to the
+//                     ground: nadir centred, the horizon (or skirtDeg above it)
+//                     on the edge, seen from above, so East is on the RIGHT.
 //
 // Both: North at the top, East on the LEFT (the sky seen from inside the dome).
 // The maths (frameGeometry / frameInverse / frameForward and the sampling) is
@@ -57,18 +60,21 @@
     return [N / 2 - r * Math.sin(azDeg * D2R), N / 2 - r * Math.cos(azDeg * D2R)];
   }
 
-  /** Disc: direction -> pixel [x, y] (y down). */
-  function discForward(azDeg, elDeg, size = 4096, skirtDeg = 0) {
+  /** Disc: direction -> pixel [x, y] (y down). centre 'zenith' (default) or 'nadir'. */
+  function discForward(azDeg, elDeg, size = 4096, skirtDeg = 0, centre = "zenith") {
+    const nadir = centre === "nadir", e = nadir ? -elDeg : elDeg, sx = nadir ? 1 : -1;
     const rEdge = Math.tan((90 + skirtDeg) * D2R / 2);
-    const r = Math.tan((90 - elDeg) * D2R / 2) / rEdge;
-    return [size * (0.5 - r * Math.sin(azDeg * D2R) / 2), size * (0.5 - r * Math.cos(azDeg * D2R) / 2)];
+    const r = Math.tan((90 - e) * D2R / 2) / rEdge;
+    return [size * (0.5 + sx * r * Math.sin(azDeg * D2R) / 2), size * (0.5 - r * Math.cos(azDeg * D2R) / 2)];
   }
 
-  /** Disc: pixel (x, y, y down) -> {az, el, rho}. */
-  function discInverse(px, py, size = 4096, skirtDeg = 0) {
+  /** Disc: pixel (x, y, y down) -> {az, el, rho}. centre 'zenith' (default) or 'nadir'. */
+  function discInverse(px, py, size = 4096, skirtDeg = 0, centre = "zenith") {
+    const nadir = centre === "nadir";
     const rEdge = Math.tan((90 + skirtDeg) * D2R / 2);
     const dx = (px / size * 2 - 1) * rEdge, dy = (py / size * 2 - 1) * rEdge, r = Math.hypot(dx, dy);
-    return { az: Math.atan2(-dx, -dy) / D2R, el: 90 - 2 * Math.atan(r) / D2R, rho: r };
+    const el = 90 - 2 * Math.atan(r) / D2R;
+    return { az: Math.atan2(nadir ? dx : -dx, -dy) / D2R, el: nadir ? -el : el, rho: r };
   }
 
   /** Elevation range (deg) of a source from its aspect, as the spec infers it. null if it can't. */
@@ -79,7 +85,8 @@
     return null;
   }
 
-  function outputSuffix(layout, size) {
+  function outputSuffix(layout, size, centre) {
+    if (layout === "disc" && centre === "nadir") return `_nadirdisc${size}`;
     return `_sky${layout === "disc" ? "disc" : "frame"}${size}`;
   }
 
@@ -109,6 +116,8 @@
     const yaw = o.yawDeg ?? 0, nsMin = Math.max(1, o.minSamples ?? 3);
     const corners = layout === "disc" ? (o.corners ?? "extend") : "extend";
     const skirt = o.skirtDeg ?? 0;
+    const nadir = layout === "disc" && o.centre === "nadir";
+    if (!(skirt >= 0 && skirt < 90)) throw new Error(`skirtDeg must be 0 to <90, got ${skirt}`);
     const g = layout === "frame" ? frameGeometry(N, o.bandDeg ?? 10) : null;
     // RGBA when the source has alpha or the disc corners are cut out to transparent
     // o.ignoreAlpha: treat a 4-channel source as opaque (its alpha is skipped)
@@ -181,8 +190,9 @@
       }
       const dx = (px / N * 2 - 1) * rEdge, dy = (py / N * 2 - 1) * rEdge, r = Math.hypot(dx, dy);
       const rc = Math.max(r, pxDisc * 0.5);
-      loc.az = Math.atan2(-dx, -dy) / D2R;
+      loc.az = Math.atan2(nadir ? dx : -dx, -dy) / D2R;
       loc.el = 90 - 2 * Math.atan(r) / D2R;
+      if (nadir) loc.el = -loc.el;
       loc.rho = r;
       loc.inside = r <= rEdge;
       loc.fAz = pxDisc / rc / D2R;
@@ -230,7 +240,7 @@
       }
     }
 
-    return { size: N, layout, outComponents, elTop, elBottom, geometry: g, renderRows };
+    return { size: N, layout, centre: nadir ? "nadir" : "zenith", outComponents, elTop, elBottom, geometry: g, renderRows };
   }
 
   /** Reference-compatible one-shot call: RGBA Float32Array in, RGBA size*size*4 out. */

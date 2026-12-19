@@ -157,6 +157,41 @@ function psnr(a, b, comps, mask) {
   check("HDR peak kept above 1, no NaNs", peak > 5 && nan === 0, `peak ${peak.toFixed(2)}, NaNs ${nan}`);
 }
 
+// ---- nadir disc (ground seen from above: nadir centred, North up, East RIGHT)
+{
+  const nv = [[0, -90, 2048, 2048], [0, 0, 2048, 0], [90, 0, 4096, 2048], [180, 0, 2048, 4096], [270, 0, 0, 2048]];
+  for (const [az, el, ex, ey] of nv) {
+    const [x, y] = S.discForward(az, el, 4096, 0, "nadir");
+    const err = Math.max(Math.abs(x - ex), Math.abs(y - ey));
+    check(`nadir disc (${az}, ${el}) -> (${ex}, ${ey})`, err < 0.06, `got (${x.toFixed(2)}, ${y.toFixed(2)})`);
+  }
+  let worst = 0;
+  for (let i = 0; i < 100000; i++) {
+    const az = rand() * 360, el = -Math.asin(rand()) * 180 / Math.PI * 0.99;
+    const [x, y] = S.discForward(az, el, 4096, 20, "nadir");
+    const p = S.discInverse(x, y, 4096, 20, "nadir");
+    worst = Math.max(worst, angDist(az, el, p.az, p.el));
+  }
+  check("nadir disc round trip (skirt 20)", worst < 1e-9, `worst ${worst.toExponential(2)} deg`);
+
+  // nadir disc of a source == zenith disc of that source flipped upside down and mirrored in azimuth
+  const w = 1024, h = 512, src = randomImage(w, h, 3, 21), flip = new Float32Array(src.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++)
+    flip[((h - 1 - y) * w + (w - 1 - x)) * 3 + c] = src[(y * w + x) * 3 + c];
+  for (const o of [{ size: 256 }, { size: 200, skirtDeg: 30, corners: "transparent" }, { size: 256, skirtDeg: 60, yawDeg: 0 }]) {
+    const a = S.createConverter(src, w, h, 3, { layout: "disc", centre: "nadir", ...o });
+    const b = S.createConverter(flip, w, h, 3, { layout: "disc", ...o });
+    const n = a.size * a.size * a.outComponents, oa = new Float32Array(n), ob = new Float32Array(n);
+    a.renderRows(0, a.size, oa); b.renderRows(0, b.size, ob);
+    const d = maxAbsDiff(oa, ob);
+    check(`nadir == zenith of flipped source (${JSON.stringify(o)})`, d < 1e-4, `max diff ${d.toExponential(2)}`);
+  }
+  check("nadir suffix", S.outputSuffix("disc", 4096, "nadir") === "_nadirdisc4096" && S.outputSuffix("disc", 4096) === "_skydisc4096");
+  let threw = false;
+  try { S.createConverter(src, w, h, 3, { layout: "disc", skirtDeg: 90 }); } catch (e) { threw = true; }
+  check("skirt 90 refused", threw);
+}
+
 // ---- timing at a realistic ratio (scaled down 4x each way from 12K half -> 4096)
 {
   const w = 3072, h = 768, src = randomImage(w, h, 3, 3);

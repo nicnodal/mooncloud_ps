@@ -402,6 +402,14 @@
       <div class="sdopt" data-value="disc">DISC</div>
       <span class="sdhint">Frame: 4 horizon strips + cap, most detail at the horizon</span>
     </div>
+    <div id="sdCentreOpts">
+      <div class="elabel">DISC CENTRE</div>
+      <div class="sdrow" id="sdCentre">
+        <div class="sdopt" data-value="zenith">ZENITH (SKY)</div>
+        <div class="sdopt" data-value="nadir">NADIR (GROUND)</div>
+        <span class="sdhint">Nadir needs a full equirect; seen from above, East on the right</span>
+      </div>
+    </div>
     <div class="elabel">SIZE</div>
     <div class="sdrow" id="sdSize">
       <div class="sdopt" data-value="2048">2048</div>
@@ -416,7 +424,7 @@
         <div class="sdfield"><span class="sdflabel">Horizon band</span><sp-textfield id="sdBand" type="number"></sp-textfield><span class="sdhint">deg, must match the dome mesh</span></div>
       </div>
       <div id="sdDiscOpts">
-        <div class="sdfield"><span class="sdflabel">Skirt below horizon</span><sp-textfield id="sdSkirt" type="number"></sp-textfield><span class="sdhint">deg, must match the dome mesh</span></div>
+        <div class="sdfield"><span class="sdflabel">Skirt past the horizon</span><sp-textfield id="sdSkirt" type="number"></sp-textfield><span class="sdhint">deg, 0 to 85, must match the dome mesh</span></div>
         <div class="sdfield"><span class="sdflabel">Corners</span>
           <div class="sdrow" id="sdCorners">
             <div class="sdopt" data-value="extend">EXTEND</div>

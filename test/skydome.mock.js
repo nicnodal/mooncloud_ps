@@ -68,7 +68,7 @@ function run(depth, W, H, half, settings) {
 }
 
 (async () => {
-  for (const [depth, W, H, half, s] of [[32, 1440, 720, false, { size: 2048 }], [16, 1440, 360, false, { size: 2048, layout: "disc", corners: "transparent" }], [8, 1440, 720, true, { size: 2048 }]]) {
+  for (const [depth, W, H, half, s] of [[32, 1440, 720, false, { size: 2048 }], [16, 1440, 360, false, { size: 2048, layout: "disc", corners: "transparent" }], [8, 1440, 720, true, { size: 2048 }], [32, 1440, 720, false, { size: 2048, layout: "disc", centre: "nadir", skirtDeg: 30 }]].slice(process.env.ONLY_LAST ? -1 : 0)) {
     const { logs, written } = await run(depth, W, H, half, s);
     const puts = written.puts || [];
     const rows = puts.reduce((n, p) => n + p.imageData.height, 0);

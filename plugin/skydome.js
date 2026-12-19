@@ -11,9 +11,9 @@
   const { app, imaging, core, action, constants } = require("photoshop");
   const SL = globalThis.SkyLayout;
 
-  const SKYDOME_BUILD = "2026-11-21 skydome-v2.2 rgb-write + diagnostics";
+  const SKYDOME_BUILD = "2026-12-19 skydome-v2.3 nadir disc + wide skirt";
   const SETTINGS_KEY = "mooncloud.skyDome.v1";
-  const DEFAULTS = { layout: "frame", size: 4096, yawDeg: 0, bandDeg: 10, minSamples: 3, skirtDeg: 0, corners: "extend" };
+  const DEFAULTS = { layout: "frame", size: 4096, yawDeg: 0, bandDeg: 10, minSamples: 3, skirtDeg: 0, corners: "extend", centre: "zenith" };
   const SIZES = [2048, 4096, 8192];
   const READ_BAND_BYTES = 64 * 1024 * 1024; // source rows read per getPixels
   const WRITE_BAND_ROWS = 64; // output rows rendered per putPixels
@@ -131,6 +131,7 @@
     setToggle("sdLayout", s.layout);
     setToggle("sdSize", s.size);
     setToggle("sdCorners", s.corners);
+    setToggle("sdCentre", s.centre === "nadir" ? "nadir" : "zenith");
     document.getElementById("sdYaw").value = String(s.yawDeg);
     document.getElementById("sdBand").value = String(s.bandDeg);
     document.getElementById("sdSamples").value = String(s.minSamples);
@@ -141,9 +142,12 @@
       const size = parseInt(readToggle("sdSize"), 10) || 4096;
       document.getElementById("sdFrameOpts").hidden = layout !== "frame";
       document.getElementById("sdDiscOpts").hidden = layout !== "disc";
-      document.getElementById("sdOutName").textContent = src.baseName + SL.outputSuffix(layout, size);
+      document.getElementById("sdCentreOpts").hidden = layout !== "disc";
+      const centre = readToggle("sdCentre") || "zenith";
+      document.getElementById("sdOutName").textContent = src.baseName + SL.outputSuffix(layout, size, centre) +
+        (layout === "disc" && centre === "nadir" && src.elBottom > -1 ? "  (needs a full equirect: this source has no ground)" : "");
     };
-    for (const groupId of ["sdLayout", "sdSize", "sdCorners"]) {
+    for (const groupId of ["sdLayout", "sdSize", "sdCorners", "sdCentre"]) {
       for (const el of document.querySelectorAll(`#${groupId} .sdopt`)) {
         el.onclick = () => {
           setToggle(groupId, el.getAttribute("data-value"));
@@ -163,6 +167,7 @@
       setToggle("sdLayout", DEFAULTS.layout);
       setToggle("sdSize", DEFAULTS.size);
       setToggle("sdCorners", DEFAULTS.corners);
+      setToggle("sdCentre", DEFAULTS.centre);
       document.getElementById("sdYaw").value = String(DEFAULTS.yawDeg);
       document.getElementById("sdBand").value = String(DEFAULTS.bandDeg);
       document.getElementById("sdSamples").value = String(DEFAULTS.minSamples);
@@ -179,8 +184,9 @@
       yawDeg: numberField("sdYaw", DEFAULTS.yawDeg, -360, 360),
       bandDeg: numberField("sdBand", DEFAULTS.bandDeg, 1, 45),
       minSamples: Math.round(numberField("sdSamples", DEFAULTS.minSamples, 1, 8)),
-      skirtDeg: numberField("sdSkirt", DEFAULTS.skirtDeg, 0, 45),
-      corners: ["extend", "black", "transparent"].includes(readToggle("sdCorners")) ? readToggle("sdCorners") : "extend"
+      skirtDeg: numberField("sdSkirt", DEFAULTS.skirtDeg, 0, 85),
+      corners: ["extend", "black", "transparent"].includes(readToggle("sdCorners")) ? readToggle("sdCorners") : "extend",
+      centre: readToggle("sdCentre") === "nadir" ? "nadir" : "zenith"
     };
     if (!SIZES.includes(out.size)) out.size = DEFAULTS.size;
     await saveSettings(out);
@@ -336,10 +342,16 @@
       log("sky dome: cancelled");
       return;
     }
-    const outName = src.baseName + SL.outputSuffix(opts.layout, opts.size);
+    if (opts.layout === "disc" && opts.centre === "nadir" && src.elBottom > -1) {
+      const msg = `A nadir disc needs the ground: this source only goes down to ${fmtDeg(src.elBottom)} (${src.note}). Use a full 2:1 equirect, or Zenith.`;
+      log("sky dome check: " + msg, true);
+      await app.showAlert(msg);
+      return;
+    }
+    const outName = src.baseName + SL.outputSuffix(opts.layout, opts.size, opts.centre);
     log(`sky dome: ${src.baseName} ${src.width}x${src.rows} (${src.depth}-bit, el ${src.elTop}..${src.elBottom.toFixed(1)}) -> ` +
       `${outName} (${opts.layout}, yaw ${opts.yawDeg}, ` +
-      (opts.layout === "frame" ? `band ${opts.bandDeg}` : `skirt ${opts.skirtDeg}, corners ${opts.corners}`) +
+      (opts.layout === "frame" ? `band ${opts.bandDeg}` : `${opts.centre} centre, skirt ${opts.skirtDeg}, corners ${opts.corners}`) +
       `, minSamples ${opts.minSamples})`);
 
     let outDoc = null;
@@ -359,7 +371,7 @@
         t = Date.now();
         const conv = SL.createConverter(source.data, src.width, src.rows, source.components, {
           layout: opts.layout, size: opts.size, elTop: src.elTop, elBottom: src.elBottom,
-          yawDeg: opts.yawDeg, bandDeg: opts.bandDeg, skirtDeg: opts.skirtDeg,
+          yawDeg: opts.yawDeg, bandDeg: opts.bandDeg, skirtDeg: opts.skirtDeg, centre: opts.centre,
           minSamples: opts.minSamples, corners: opts.corners,
           // Sky only: write RGB like the EXR export does. A composite's alpha
           // isn't needed and a 4-channel write is one more thing that can go
