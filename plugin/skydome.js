@@ -11,7 +11,7 @@
   const { app, imaging, core, action, constants } = require("photoshop");
   const SL = globalThis.SkyLayout;
 
-  const SKYDOME_BUILD = "2026-12-19 skydome-v2.3 nadir disc + wide skirt";
+  const SKYDOME_BUILD = "2026-12-20 skydome-v2.4 disc to equirect + scrolling dialog";
   const SETTINGS_KEY = "mooncloud.skyDome.v1";
   const DEFAULTS = { layout: "frame", size: 4096, yawDeg: 0, bandDeg: 10, minSamples: 3, skirtDeg: 0, corners: "extend", centre: "zenith" };
   const SIZES = [2048, 4096, 8192];
@@ -197,8 +197,10 @@
   // app.documents.add() can resolve to null instead of throwing (seen on Mac
   // when the profile isn't installed), so retry without the profile, then
   // fall back to batchPlay "make" (same approach as createExportDoc).
-  async function createDomeDoc(name, size, depth, profile) {
-    const base = { name, width: size, height: size, resolution: 72, mode: "RGBColorMode", fill: "transparent", depth };
+  async function createDomeDoc(name, size, depth, profile, height) {
+    const width = size;
+    height = height || size;
+    const base = { name, width, height, resolution: 72, mode: "RGBColorMode", fill: "transparent", depth };
     const attempts = profile ? [{ ...base, profile }, base] : [base];
     for (const opts of attempts) {
       try {
@@ -217,8 +219,8 @@
           _obj: "document",
           name,
           mode: { _class: "RGBColorMode" },
-          width: { _unit: "pixelsUnit", _value: size },
-          height: { _unit: "pixelsUnit", _value: size },
+          width: { _unit: "pixelsUnit", _value: width },
+          height: { _unit: "pixelsUnit", _value: height },
           resolution: { _unit: "densityUnit", _value: 72 },
           depth,
           fill: { _enum: "fill", _value: "transparent" }
@@ -227,8 +229,8 @@
       { synchronousExecution: true, dialogOptions: "dontDisplay" }
     );
     const doc = app.activeDocument;
-    if (!doc || app.documents.length <= countBefore || doc.width !== size || doc.height !== size) {
-      throw new Error("Photoshop couldn't create the sky dome document");
+    if (!doc || app.documents.length <= countBefore || doc.width !== width || doc.height !== height) {
+      throw new Error("Photoshop couldn't create the new document");
     }
     return doc;
   }
@@ -327,6 +329,90 @@
     return out;
   }
 
+  // Renders rows with renderRows(r0, r1, floats) and writes them band by band
+  // into outLayer (W x H, OC channels, at `depth`). Returns ms spent writing.
+  // The whole result is also kept (in the output's own type) so it can be
+  // written in one go if Photoshop drops the earlier bands: putPixels
+  // replaces the layer's whole content by default, which left only the last
+  // band in Nic's first test. replace: false is the band fix.
+  async function writeResult(outDoc, outLayer, W, H, OC, depth, renderRows, executionContext, progress) {
+    const floats = new Float32Array(WRITE_BAND_ROWS * W * OC);
+    let full = null;
+    try {
+      full = depth === 32 ? new Float32Array(W * H * OC)
+        : depth === 16 ? new Uint16Array(W * H * OC) : new Uint8Array(W * H * OC);
+    } catch (err) {
+      log(`sky dome: no memory for a full-size copy (${W}x${H}), writing bands only`, true);
+    }
+    const putBuffer = async (buf, top, rows, replace) => {
+      const imgData = await imaging.createImageDataFromBuffer(buf, {
+        width: W, height: rows, components: OC, componentSize: depth, colorSpace: "RGB"
+      });
+      try {
+        await imaging.putPixels({
+          documentID: outDoc.id, layerID: outLayer.id, imageData: imgData,
+          targetBounds: { left: 0, top }, replace
+        });
+      } finally {
+        if (typeof imgData.dispose === "function") imgData.dispose();
+      }
+    };
+    let putMs = 0, firstRow = OC === 3 ? 0 : -1, lastRow = OC === 3 ? H - 1 : -1;
+    for (let r0 = 0; r0 < H; r0 += WRITE_BAND_ROWS) {
+      if (executionContext.isCancelled) throw new Error("cancelled");
+      const r1 = Math.min(H, r0 + WRITE_BAND_ROWS);
+      const view = floats.subarray(0, (r1 - r0) * W * OC);
+      renderRows(r0, r1, view);
+      if (OC === 4) {
+        // rows with any visible pixel, to know which layer bounds to expect
+        for (let r = r0; r < r1; r++) {
+          const base = (r - r0) * W * 4;
+          for (let x = 3; x < W * 4; x += 4) {
+            if (view[base + x] > 0.002) { if (firstRow < 0) firstRow = r; lastRow = r; break; }
+          }
+        }
+      }
+      if (r0 === 0 || r1 === H) log(`sky dome: rows ${r0}-${r1} rendered, stats ${channelStats(view, OC)}`);
+      const tp = Date.now();
+      const buf = encodeBand(view, depth, OC);
+      if (full) full.set(buf, r0 * W * OC);
+      await putBuffer(buf, r0, r1 - r0, false);
+      putMs += Date.now() - tp;
+      progress(r1 / H);
+    }
+    // Check the bands all landed: the layer must span every row that has
+    // visible pixels (all of them for RGB).
+    let bounds = null;
+    try {
+      const lb = outLayer.bounds;
+      bounds = { top: Math.round(lb.top), bottom: Math.round(lb.bottom), left: Math.round(lb.left), right: Math.round(lb.right) };
+    } catch (err) {
+      bounds = null;
+    }
+    log(`sky dome: layer bounds after band writes ${bounds ? JSON.stringify(bounds) : "unknown"}, visible rows ${firstRow}-${lastRow + 1}`);
+    if (bounds && firstRow >= 0 && (bounds.top > firstRow + 1 || bounds.bottom < lastRow)) {
+      if (!full) throw new Error(`only rows ${bounds.top}-${bounds.bottom} of ${H} were written and there's no memory to retry`);
+      log("sky dome: Photoshop kept only part of the bands, writing the whole image in one go", true);
+      const tp = Date.now();
+      await putBuffer(full, 0, H, true);
+      putMs += Date.now() - tp;
+    }
+    full = null;
+    // read back the middle row of the result, to show in the log what landed
+    try {
+      const rb = await imaging.getPixels({
+        documentID: outDoc.id, layerID: outLayer.id,
+        sourceBounds: { left: 0, top: H >> 1, right: W, bottom: (H >> 1) + 1 }, componentSize: 32
+      });
+      const rd = await rb.imageData.getData();
+      log(`sky dome: read back middle row: ${rb.imageData.components} channels, stats ${channelStats(rd, rb.imageData.components)}`);
+      if (typeof rb.imageData.dispose === "function") rb.imageData.dispose();
+    } catch (err) {
+      log("sky dome: couldn't read back the result: " + describeError(err), true);
+    }
+    return putMs;
+  }
+
   async function convertToSkyDome() {
     if (!SL) throw new Error("skylayout.js didn't load");
     if (app.documents.length === 0) throw new Error("No active document open");
@@ -395,76 +481,9 @@
         } catch (err) {
           // cosmetic
         }
-        const N = opts.size, OC = conv.outComponents;
-        const floats = new Float32Array(WRITE_BAND_ROWS * N * OC);
-        // The whole result is also kept (in the output's own type) so it can
-        // be written in one go if Photoshop drops the earlier bands: putPixels
-        // replaces the layer's whole content by default, which left only the
-        // last band in Nic's first test. replace: false is the band fix.
-        let full = null;
-        try {
-          full = src.depth === 32 ? new Float32Array(N * N * OC)
-            : src.depth === 16 ? new Uint16Array(N * N * OC) : new Uint8Array(N * N * OC);
-        } catch (err) {
-          log(`sky dome: no memory for a full-size copy (${N}x${N}), writing bands only`, true);
-        }
-        const putBuffer = async (buf, top, rows, replace) => {
-          const imgData = await imaging.createImageDataFromBuffer(buf, {
-            width: N, height: rows, components: OC, componentSize: src.depth, colorSpace: "RGB"
-          });
-          try {
-            await imaging.putPixels({
-              documentID: outDoc.id, layerID: outLayer.id, imageData: imgData,
-              targetBounds: { left: 0, top }, replace
-            });
-          } finally {
-            if (typeof imgData.dispose === "function") imgData.dispose();
-          }
-        };
         t = Date.now();
-        let putMs = 0;
-        for (let r0 = 0; r0 < N; r0 += WRITE_BAND_ROWS) {
-          if (executionContext.isCancelled) throw new Error("cancelled");
-          const r1 = Math.min(N, r0 + WRITE_BAND_ROWS);
-          const view = floats.subarray(0, (r1 - r0) * N * OC);
-          conv.renderRows(r0, r1, view);
-          if (r0 === 0 || r1 === N) log(`sky dome: rows ${r0}-${r1} rendered, stats ${channelStats(view, OC)}`);
-          const tp = Date.now();
-          const buf = encodeBand(view, src.depth, OC);
-          if (full) full.set(buf, r0 * N * OC);
-          await putBuffer(buf, r0, r1 - r0, false);
-          putMs += Date.now() - tp;
-          report(0.15 + 0.85 * (r1 / N), `${opts.layout} ${N}`);
-        }
-        // Check the bands all landed: the layer must span the full height.
-        let bounds = null;
-        try {
-          const lb = outLayer.bounds;
-          bounds = { top: Math.round(lb.top), bottom: Math.round(lb.bottom), left: Math.round(lb.left), right: Math.round(lb.right) };
-        } catch (err) {
-          bounds = null;
-        }
-        log(`sky dome: layer bounds after band writes ${bounds ? JSON.stringify(bounds) : "unknown"}`);
-        if (bounds && (bounds.top > 1 || bounds.bottom < N - 1)) {
-          if (!full) throw new Error(`only rows ${bounds.top}-${bounds.bottom} of ${N} were written and there's no memory to retry`);
-          log("sky dome: Photoshop kept only part of the bands, writing the whole image in one go", true);
-          const tp = Date.now();
-          await putBuffer(full, 0, N, true);
-          putMs += Date.now() - tp;
-        }
-        full = null;
-        // read back the middle row of the result, to show in the log what landed
-        try {
-          const rb = await imaging.getPixels({
-            documentID: outDoc.id, layerID: outLayer.id,
-            sourceBounds: { left: 0, top: N >> 1, right: N, bottom: (N >> 1) + 1 }, componentSize: 32
-          });
-          const rd = await rb.imageData.getData();
-          log(`sky dome: read back middle row: ${rb.imageData.components} channels, stats ${channelStats(rd, rb.imageData.components)}`);
-          if (typeof rb.imageData.dispose === "function") rb.imageData.dispose();
-        } catch (err) {
-          log("sky dome: couldn't read back the result: " + describeError(err), true);
-        }
+        const putMs = await writeResult(outDoc, outLayer, opts.size, opts.size, conv.outComponents, src.depth,
+          conv.renderRows, executionContext, (f) => report(0.15 + 0.85 * f, `${opts.layout} ${opts.size}`));
         times.render = Date.now() - t - putMs;
         times.write = putMs;
       } catch (err) {
@@ -490,6 +509,152 @@
     showToast(`Created ${outName} (${opts.size}x${opts.size}) in ${secs}s. Source untouched.`, null);
   }
 
+  // ---- DOME > FROM DISC: a stereographic disc back to an equirect
+  const BACK_WIDTHS = [4096, 8192, 16384];
+  const BACK_RANGES = {
+    full: { label: "full 2:1", elBottom: -90, aspect: 2 },
+    half2: { label: "half 2:1 (sky stretched, like the HALF toggle)", elBottom: 0, aspect: 2 },
+    half4: { label: "half 4:1", elBottom: 0, aspect: 4 }
+  };
+  const DISC_SUFFIX = /_(sky|nadir)disc\d*$/i;
+
+  function describeDisc(doc) {
+    const W = Math.round(doc.width), H = Math.round(doc.height);
+    const depth = doc.bitsPerChannel === constants.BitsPerChannelType.THIRTYTWO ? 32
+      : doc.bitsPerChannel === constants.BitsPerChannelType.SIXTEEN ? 16 : 8;
+    const problems = [];
+    if (doc.mode !== constants.DocumentMode.RGB) problems.push("The document must be in RGB mode.");
+    if (W !== H) problems.push(`${W}x${H} isn't square; a disc document is (e.g. name_skydisc4096).`);
+    const name = String(doc.name || doc.title || "sky").replace(/\.[^.]+$/, "");
+    const m = name.match(DISC_SUFFIX);
+    return {
+      width: W, height: H, rows: H, depth, problems,
+      nameCentre: m ? (m[1].toLowerCase() === "nadir" ? "nadir" : "zenith") : null,
+      baseName: name.replace(DISC_SUFFIX, "")
+    };
+  }
+
+  async function showDiscBackDialog(src) {
+    const dlg = document.getElementById("discBackDialog");
+    const s = await loadSettings();
+    const init = {
+      centre: src.nameCentre || (s.centre === "nadir" ? "nadir" : "zenith"),
+      skirtDeg: s.skirtDeg, yawDeg: s.yawDeg,
+      range: BACK_RANGES[s.backRange] ? s.backRange : "full",
+      width: BACK_WIDTHS.includes(s.backWidth) ? s.backWidth : Math.min(16384, Math.max(4096, 2 * src.width))
+    };
+    if (!dlg || typeof dlg.uxpShowModal !== "function") return init;
+    document.getElementById("dbSource").textContent = `${src.baseName}: ${src.width}x${src.height}, ${src.depth}-bit` +
+      (src.nameCentre ? `, ${src.nameCentre} disc (from its name)` : ", disc type not in the name");
+    setToggle("dbCentre", init.centre);
+    setToggle("dbRange", init.range);
+    setToggle("dbWidth", init.width);
+    document.getElementById("dbSkirt").value = String(init.skirtDeg);
+    document.getElementById("dbYaw").value = String(init.yawDeg);
+    const refresh = () => {
+      const r = BACK_RANGES[readToggle("dbRange")] || BACK_RANGES.full;
+      const w = parseInt(readToggle("dbWidth"), 10) || 8192;
+      const centre = readToggle("dbCentre") || "zenith";
+      document.getElementById("dbOutName").textContent = `${src.baseName}_fromdisc  (${w}x${w / r.aspect})` +
+        (centre === "nadir" && r.elBottom === 0 ? "  (a nadir disc has no sky: use full 2:1)" : "");
+    };
+    for (const groupId of ["dbCentre", "dbRange", "dbWidth"]) {
+      for (const el of document.querySelectorAll(`#${groupId} .sdopt`)) {
+        el.onclick = () => {
+          setToggle(groupId, el.getAttribute("data-value"));
+          refresh();
+        };
+      }
+    }
+    refresh();
+    const result = await dlg.uxpShowModal({ title: "Disc to Equirect", resize: "none" });
+    if (result !== "convert") return null;
+    const out = {
+      centre: readToggle("dbCentre") === "nadir" ? "nadir" : "zenith",
+      skirtDeg: numberField("dbSkirt", 0, 0, 85),
+      yawDeg: numberField("dbYaw", 0, -360, 360),
+      range: BACK_RANGES[readToggle("dbRange")] ? readToggle("dbRange") : "full",
+      width: parseInt(readToggle("dbWidth"), 10) || 8192
+    };
+    if (!BACK_WIDTHS.includes(out.width)) out.width = 8192;
+    await saveSettings({ ...s, backRange: out.range, backWidth: out.width, skirtDeg: out.skirtDeg, yawDeg: out.yawDeg, centre: out.centre });
+    return out;
+  }
+
+  async function convertDiscToEquirect() {
+    if (!SL) throw new Error("skylayout.js didn't load");
+    if (app.documents.length === 0) throw new Error("No active document open");
+    const srcDoc = app.activeDocument;
+    const src = describeDisc(srcDoc);
+    if (src.problems.length) {
+      src.problems.forEach((p) => log("disc to equirect check: " + p, true));
+      await app.showAlert("Can't convert this document:\n\n• " + src.problems.join("\n• "));
+      return;
+    }
+    const opts = await showDiscBackDialog(src);
+    if (!opts) {
+      log("disc to equirect: cancelled");
+      return;
+    }
+    const range = BACK_RANGES[opts.range];
+    if (opts.centre === "nadir" && range.elBottom === 0) {
+      await app.showAlert("A nadir disc holds the ground, not the sky. Choose full 2:1.");
+      return;
+    }
+    const W = opts.width, H = W / range.aspect;
+    const outName = `${src.baseName}_fromdisc`;
+    log(`disc to equirect: ${src.baseName} ${src.width}x${src.height} (${src.depth}-bit, ${opts.centre} centre, skirt ${opts.skirtDeg}, yaw ${opts.yawDeg}) -> ` +
+      `${outName} ${W}x${H} (${range.label}, el 90..${range.elBottom})`);
+
+    let outDoc = null;
+    const t0 = Date.now();
+    await core.executeAsModal(async (executionContext) => {
+      const report = (value, phase) => executionContext.reportProgress({ value, commandName: `Disc to Equirect: ${phase}` });
+      try {
+        report(0, "reading disc");
+        const source = await readSource(srcDoc, src, executionContext, (f) => report(0.1 * f, "reading disc"));
+        const conv = SL.createDiscToEquirect(source.data, src.width, source.components, {
+          centre: opts.centre, skirtDeg: opts.skirtDeg, yawDeg: opts.yawDeg,
+          width: W, height: H, elTop: 90, elBottom: range.elBottom, ignoreAlpha: true
+        });
+        log(`disc to equirect: ${source.components} channels read, stats ${channelStats(source.data, source.components)}; writing ${conv.outComponents} channels`);
+        let profile;
+        try {
+          profile = srcDoc.colorProfileName;
+        } catch (err) {
+          profile = undefined;
+        }
+        outDoc = await createDomeDoc(outName, W, src.depth, profile, H);
+        const outLayer = outDoc.layers[0];
+        try {
+          outLayer.name = outName;
+        } catch (err) {
+          // cosmetic
+        }
+        await writeResult(outDoc, outLayer, W, H, conv.outComponents, src.depth, conv.renderRows, executionContext,
+          (f) => report(0.1 + 0.9 * f, `equirect ${W}x${H}`));
+      } catch (err) {
+        if (outDoc) {
+          try {
+            await outDoc.closeWithoutSaving();
+          } catch (e) {
+            log(`disc to equirect: couldn't close the unfinished document: ${describeError(e)}`, true);
+          }
+          outDoc = null;
+        }
+        try {
+          app.activeDocument = srcDoc;
+        } catch (e) {
+          // source may have been closed
+        }
+        throw err;
+      }
+    }, { commandName: "Disc to Equirect" });
+    const secs = ((Date.now() - t0) / 1000).toFixed(1);
+    log(`disc to equirect: done in ${secs}s`);
+    showToast(`Created ${outName} (${W}x${H}) in ${secs}s. Disc untouched.`, null);
+  }
+
   // ---- wiring
   const btn = document.getElementById("skyDomeBtn");
   if (btn) {
@@ -504,6 +669,25 @@
         showToast("Sky dome conversion failed: " + msg, null);
       });
     });
+  }
+  const backBtn = document.getElementById("discToEquiBtn");
+  if (backBtn) {
+    backBtn.addEventListener("click", () => {
+      convertDiscToEquirect().catch((err) => {
+        const msg = describeError(err);
+        if (msg === "cancelled" || /cancel/i.test(msg)) {
+          log("disc to equirect: cancelled, nothing created");
+          return;
+        }
+        log("ERROR disc to equirect: " + msg, true);
+        showToast("Disc to equirect failed: " + msg, null);
+      });
+    });
+  }
+  const backDlg = document.getElementById("discBackDialog");
+  if (backDlg) {
+    document.getElementById("dbCancelBtn").addEventListener("click", () => backDlg.close("cancel"));
+    document.getElementById("dbOkBtn").addEventListener("click", () => backDlg.close("convert"));
   }
   const dlg = document.getElementById("skyDomeDialog");
   if (dlg) {

@@ -243,6 +243,89 @@
     return { size: N, layout, centre: nadir ? "nadir" : "zenith", outComponents, elTop, elBottom, geometry: g, renderRows };
   }
 
+  /**
+   * The way back: a stereographic disc (as made by layout 'disc') -> equirect.
+   * renderRows() fills output rows on demand, like createConverter.
+   *
+   * @param {Float32Array} src  interleaved square disc, row 0 = top, `components` channels (3 or 4)
+   * @param {number} size       the disc's width = height
+   * @param {number} components
+   * @param {object} [o]
+   *   centre 'zenith'|'nadir', skirtDeg, yawDeg: as used for the disc
+   *   width, height: equirect size (default 2*size x size)
+   *   elTop, elBottom: elevation range of the equirect rows (default 90..-90)
+   *   maxSamples: per axis cap on the supersampling (default 8)
+   * Pixels the disc doesn't cover (beyond its edge) get alpha 0; the output has
+   * 4 channels whenever some do, or the source has alpha.
+   */
+  function createDiscToEquirect(src, size, components, o = {}) {
+    const C = components;
+    if (C !== 3 && C !== 4) throw new Error(`Expected 3 or 4 channels, got ${C}`);
+    const N = size, nadir = o.centre === "nadir", skirt = o.skirtDeg ?? 0, yaw = o.yawDeg ?? 0;
+    if (!(skirt >= 0 && skirt < 90)) throw new Error(`skirtDeg must be 0 to <90, got ${skirt}`);
+    const W = o.width ?? 2 * N, H = o.height ?? N;
+    const elTop = o.elTop ?? 90, elBottom = o.elBottom ?? -90, maxS = Math.max(1, o.maxSamples ?? 8);
+    const useAlpha = C === 4 && !o.ignoreAlpha;
+    // the disc covers el >= -skirt (zenith) or el <= +skirt (nadir)
+    const covered = (el) => (nadir ? el <= skirt + 1e-9 : el >= -skirt - 1e-9);
+    const partial = !(covered(elTop) && covered(elBottom));
+    const outComponents = useAlpha || partial ? 4 : 3;
+    const rEdge = Math.tan((90 + skirt) * D2R / 2), half = N / 2, sx = nadir ? 1 : -1;
+    const acc = new Float64Array(4);
+    // direction -> disc pixel, written into pt (no allocation)
+    const pt = [0, 0];
+    function project(az, el) {
+      const e = nadir ? -el : el;
+      const r = Math.tan((90 - e) * D2R / 2) / rEdge * half, a = az * D2R;
+      pt[0] = half + sx * r * Math.sin(a);
+      pt[1] = half - r * Math.cos(a);
+    }
+    function bilinear(x, y, wgt) {
+      const fx = Math.min(Math.max(x - 0.5, 0), N - 1), fy = Math.min(Math.max(y - 0.5, 0), N - 1);
+      const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(x0 + 1, N - 1), y1 = Math.min(y0 + 1, N - 1);
+      const tx = fx - x0, ty = fy - y0;
+      const a0 = (y0 * N + x0) * C, a1 = (y0 * N + x1) * C, b0 = (y1 * N + x0) * C, b1 = (y1 * N + x1) * C;
+      for (let c = 0; c < C; c++) {
+        const a = src[a0 + c] * (1 - tx) + src[a1 + c] * tx;
+        const b = src[b0 + c] * (1 - tx) + src[b1 + c] * tx;
+        acc[c] += wgt * (a * (1 - ty) + b * ty);
+      }
+    }
+    const dAz = 360 / W, dEl = (elTop - elBottom) / H;
+
+    function renderRows(row0, row1, out) {
+      const OC = outComponents;
+      for (let row = row0; row < row1; row++) {
+        const elC = elTop - (row + 0.5) * dEl;
+        for (let col = 0; col < W; col++) {
+          const azC = (col + 0.5) * dAz - 180 + yaw;
+          // footprint of this output pixel in disc pixels, per axis
+          project(azC, elC); const px = pt[0], py = pt[1];
+          project(azC + dAz, elC); const fx = Math.hypot(pt[0] - px, pt[1] - py);
+          project(azC, Math.max(elC - dEl, -90)); const fy = Math.hypot(pt[0] - px, pt[1] - py);
+          const nsx = Math.min(maxS, Math.max(1, Math.ceil(fx))), nsy = Math.min(maxS, Math.max(1, Math.ceil(fy)));
+          const wgt = 1 / (nsx * nsy);
+          acc[0] = acc[1] = acc[2] = acc[3] = 0;
+          let cover = 0;
+          for (let j = 0; j < nsy; j++) {
+            const el = elTop - (row + (j + 0.5) / nsy) * dEl;
+            if (!covered(el)) continue;
+            for (let i = 0; i < nsx; i++) {
+              project((col + (i + 0.5) / nsx) * dAz - 180 + yaw, el);
+              bilinear(pt[0], pt[1], wgt);
+              cover += wgt;
+            }
+          }
+          const q = ((row - row0) * W + col) * OC;
+          if (cover > 0) { out[q] = acc[0] / cover; out[q + 1] = acc[1] / cover; out[q + 2] = acc[2] / cover; }
+          else { out[q] = out[q + 1] = out[q + 2] = 0; }
+          if (OC === 4) out[q + 3] = useAlpha ? acc[3] : cover;
+        }
+      }
+    }
+    return { width: W, height: H, outComponents, centre: nadir ? "nadir" : "zenith", renderRows };
+  }
+
   /** Reference-compatible one-shot call: RGBA Float32Array in, RGBA size*size*4 out. */
   function equirectToSkyLayout(src, width, height, o = {}) {
     const conv = createConverter(src, width, height, 4, o);
@@ -258,7 +341,7 @@
 
   const api = {
     frameGeometry, frameInverse, frameForward, discForward, discInverse,
-    elevationRangeFromAspect, outputSuffix, createConverter, equirectToSkyLayout
+    elevationRangeFromAspect, outputSuffix, createConverter, createDiscToEquirect, equirectToSkyLayout
   };
   root.SkyLayout = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

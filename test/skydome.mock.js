@@ -3,10 +3,10 @@
 const fs = require("fs"), path = require("path"), vm = require("vm");
 const SL = require("../plugin/skylayout.js");
 
-function run(depth, W, H, half, settings) {
+function run(depth, W, H, half, settings, btnId = "skyDomeBtn", docName = "INTER_test_v001.psb") {
   const C = 4;
   const docs = [];
-  const src = { id: 1, name: "INTER_test_v001.psb", width: W, height: H, mode: "RGB", bitsPerChannel: depth, colorProfileName: "sRGB IEC61966-2.1" };
+  const src = { id: 1, name: docName, width: W, height: H, mode: "RGB", bitsPerChannel: depth, colorProfileName: "sRGB IEC61966-2.1" };
   docs.push(src);
   const written = {};
   const max = depth === 8 ? 255 : depth === 16 ? 32768 : 1;
@@ -50,7 +50,7 @@ function run(depth, W, H, half, settings) {
     halfEquirect: half,
     localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
     document: {
-      getElementById: (id) => (id === "skyDomeBtn" ? { addEventListener: (ev, fn) => { clickHandler = fn; } } : null),
+      getElementById: (id) => (id === btnId ? { addEventListener: (ev, fn) => { clickHandler = fn; } } : null),
       querySelectorAll: () => [], querySelector: () => null
     },
     console, Math, Date, JSON, Float32Array, Float64Array, Uint8Array, Uint16Array, Error, Number, String, parseInt, parseFloat
@@ -68,6 +68,14 @@ function run(depth, W, H, half, settings) {
 }
 
 (async () => {
+  if (!process.env.ONLY_LAST) {
+    // disc -> equirect: a 1024 nadir disc (name says so) back to a full 2:1, 4096 wide
+    const { logs, written } = await run(32, 1024, 1024, false, { backWidth: 4096, backRange: "full", skirtDeg: 10 }, "discToEquiBtn", "INTER_test_v001_nadirdisc1024.psb");
+    const puts = written.puts || [];
+    const rows = puts.reduce((n, p) => n + p.imageData.height, 0);
+    console.log(`disc to equirect: doc "${written.doc.name}" ${written.doc.width}x${written.doc.height}, ${puts.length} puts, ${rows} rows, ${puts[0].imageData.components}ch`);
+    logs.forEach((l) => console.log("   " + l));
+  }
   for (const [depth, W, H, half, s] of [[32, 1440, 720, false, { size: 2048 }], [16, 1440, 360, false, { size: 2048, layout: "disc", corners: "transparent" }], [8, 1440, 720, true, { size: 2048 }], [32, 1440, 720, false, { size: 2048, layout: "disc", centre: "nadir", skirtDeg: 30 }]].slice(process.env.ONLY_LAST ? -1 : 0)) {
     const { logs, written } = await run(depth, W, H, half, s);
     const puts = written.puts || [];

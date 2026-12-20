@@ -192,6 +192,42 @@ function psnr(a, b, comps, mask) {
   check("skirt 90 refused", threw);
 }
 
+// ---- disc -> equirect (the way back)
+{
+  const w = 1024, h = 512, D = 1024;
+  const f = (az, el) => { const a = az * Math.PI / 180, e = el * Math.PI / 180;
+    return [0.5 + 0.4 * Math.sin(a) * Math.cos(e), 0.5 + 0.3 * Math.sin(e) + 0.2 * Math.cos(2 * a) * Math.cos(e), 0.5 + 0.4 * Math.cos(a) * Math.cos(e)]; };
+  const src = new Float32Array(w * h * 3);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const v = f((x + 0.5) / w * 360 - 180, 90 - (y + 0.5) / h * 180);
+    src.set(v, (y * w + x) * 3);
+  }
+  for (const centre of ["zenith", "nadir"]) for (const yawDeg of [0, 37]) {
+    const o = { layout: "disc", size: D, centre, skirtDeg: 10, yawDeg };
+    const fw = S.createConverter(src, w, h, 3, o), disc = new Float32Array(D * D * 3);
+    fw.renderRows(0, D, disc);
+    const bk = S.createDiscToEquirect(disc, D, 3, { centre, skirtDeg: 10, yawDeg, width: w, height: h });
+    const out = new Float32Array(w * h * bk.outComponents);
+    bk.renderRows(0, 200, out.subarray(0, 200 * w * bk.outComponents));
+    bk.renderRows(200, h, out.subarray(200 * w * bk.outComponents));
+    let se = 0, n = 0, alphaBad = 0;
+    for (let y = 0; y < h; y++) {
+      const el = 90 - (y + 0.5) / h * 180, inside = centre === "zenith" ? el > -9 : el < 9, outside = centre === "zenith" ? el < -11 : el > 11;
+      for (let x = 0; x < w; x++) {
+        const q = (y * w + x) * bk.outComponents;
+        if (inside) for (let c = 0; c < 3; c++) { const d = out[q + c] - src[(y * w + x) * 3 + c]; se += d * d; n++; }
+        if (inside && Math.abs(out[q + 3] - 1) > 1e-6) alphaBad++;
+        if (outside && out[q + 3] !== 0) alphaBad++;
+      }
+    }
+    const p = 10 * Math.log10(1 / (se / n));
+    check(`equirect -> ${centre} disc -> equirect (yaw ${yawDeg})`, p > 40 && alphaBad === 0 && bk.outComponents === 4, `PSNR ${p.toFixed(1)} dB, alpha errors ${alphaBad}`);
+  }
+  // a half range (90..0) from a zenith disc is fully covered: RGB out
+  const bk = S.createDiscToEquirect(new Float32Array(64 * 64 * 3), 64, 3, { width: 256, height: 64, elTop: 90, elBottom: 0 });
+  check("half equirect from zenith disc is 3 channels", bk.outComponents === 3);
+}
+
 // ---- timing at a realistic ratio (scaled down 4x each way from 12K half -> 4096)
 {
   const w = 3072, h = 768, src = randomImage(w, h, 3, 3);

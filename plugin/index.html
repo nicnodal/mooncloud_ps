@@ -263,14 +263,24 @@
     }
 
     /* Convert to Sky Dome dialog */
-    #skyDomeDialog {
+    /* dialog body scrolls so the Convert button always stays on screen */
+    .sdbody {
+      max-height: 440px;
+      overflow-y: auto;
+      padding-right: 6px;
+    }
+
+    #skyDomeDialog,
+    #discBackDialog {
       width: 460px;
       background: #14181c;
       color: #e7e9ea;
     }
 
     #sdSource,
-    #sdOutName {
+    #sdOutName,
+    #dbSource,
+    #dbOutName {
       font-family: Consolas, ui-monospace, monospace;
       font-size: 11px;
       color: #e7e9ea;
@@ -372,6 +382,7 @@
     <div class="pgroup noborder">
       <span class="pcap">DOME</span>
       <div class="pbtn" id="skyDomeBtn" title="Convert the equirect into a new square sky-dome texture (Frame or Disc layout); the source document isn't changed">CONVERT</div>
+      <div class="pbtn" id="discToEquiBtn" title="Convert a stereographic disc (e.g. name_skydisc4096) back into a new equirect document; the disc isn't changed">FROM DISC</div>
     </div>
     <div class="pgroup last">
       <div class="pbtn accent" id="exportExrBtn" title="Export 8192x4096 32-bit EXR to ../out/&lt;date&gt;/">EXPORT EXR</div>
@@ -394,6 +405,7 @@
   </dialog>
   <dialog id="skyDomeDialog">
     <div class="ehead">Convert to Sky Dome</div>
+    <div class="sdbody">
     <div class="elabel">SOURCE (visible layers, not modified)</div>
     <div id="sdSource"></div>
     <div class="elabel">LAYOUT</div>
@@ -437,10 +449,44 @@
     </div>
     <div class="elabel">NEW DOCUMENT</div>
     <div id="sdOutName"></div>
+    </div>
     <div class="efoot">
       <span style="flex: 1"></span>
       <sp-button id="sdCancelBtn" variant="secondary" quiet>Cancel</sp-button>
       <sp-button id="sdOkBtn" variant="cta">Convert</sp-button>
+    </div>
+  </dialog>
+  <dialog id="discBackDialog">
+    <div class="ehead">Disc to Equirect</div>
+    <div class="sdbody">
+      <div class="elabel">SOURCE (visible layers, not modified)</div>
+      <div id="dbSource"></div>
+      <div class="elabel">DISC (must match how it was made)</div>
+      <div class="sdrow" id="dbCentre">
+        <div class="sdopt" data-value="zenith">ZENITH (SKY)</div>
+        <div class="sdopt" data-value="nadir">NADIR (GROUND)</div>
+      </div>
+      <div class="sdfield"><span class="sdflabel">Skirt past the horizon</span><sp-textfield id="dbSkirt" type="number"></sp-textfield><span class="sdhint">deg, 0 if made with the default</span></div>
+      <div class="sdfield"><span class="sdflabel">Yaw (azimuth at image centre)</span><sp-textfield id="dbYaw" type="number"></sp-textfield><span class="sdhint">deg, 0 = North</span></div>
+      <div class="elabel">EQUIRECT</div>
+      <div class="sdrow" id="dbRange">
+        <div class="sdopt" data-value="full">FULL 2:1</div>
+        <div class="sdopt" data-value="half2">HALF 2:1</div>
+        <div class="sdopt" data-value="half4">HALF 4:1</div>
+      </div>
+      <div class="sdrow" id="dbWidth" style="margin-top: 6px">
+        <div class="sdopt" data-value="4096">4096</div>
+        <div class="sdopt" data-value="8192">8192</div>
+        <div class="sdopt" data-value="16384">16384</div>
+        <span class="sdhint">width; outside the disc stays transparent</span>
+      </div>
+      <div class="elabel">NEW DOCUMENT</div>
+      <div id="dbOutName"></div>
+    </div>
+    <div class="efoot">
+      <span style="flex: 1"></span>
+      <sp-button id="dbCancelBtn" variant="secondary" quiet>Cancel</sp-button>
+      <sp-button id="dbOkBtn" variant="cta">Convert</sp-button>
     </div>
   </dialog>
   <dialog id="overwriteDialog">
