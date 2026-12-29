@@ -87,6 +87,7 @@
 
   function outputSuffix(layout, size, centre) {
     if (layout === "disc" && centre === "nadir") return `_nadirdisc${size}`;
+    if (layout === "disc" && centre === "both") return `_fulldisc${size}`;
     return `_sky${layout === "disc" ? "disc" : "frame"}${size}`;
   }
 
@@ -125,7 +126,8 @@
     const outComponents = useAlpha || corners === "transparent" ? 4 : 3;
 
     // ---- x-only rip-map (each level halves the width, wrapping)
-    const levels = [{ w: width, d: src }];
+    // o.sharedLevels: reuse another converter's rip-map of the same source
+    const levels = o.sharedLevels || [{ w: width, d: src }];
     while (levels[levels.length - 1].w > 1) {
       const p = levels[levels.length - 1], pw = p.w, w = (pw + 1) >> 1, pd = p.d;
       const d = new Float32Array(w * height * C);
@@ -240,7 +242,7 @@
       }
     }
 
-    return { size: N, layout, centre: nadir ? "nadir" : "zenith", outComponents, elTop, elBottom, geometry: g, renderRows };
+    return { size: N, layout, centre: nadir ? "nadir" : "zenith", outComponents, levels, elTop, elBottom, geometry: g, renderRows };
   }
 
   /**
@@ -326,6 +328,61 @@
     return { width: W, height: H, outComponents, centre: nadir ? "nadir" : "zenith", renderRows };
   }
 
+  /**
+   * Full stereographic: the zenith disc (left) and the nadir disc (right) side
+   * by side in one (2*size) x size image. Same options as createConverter's
+   * disc layout (skirtDeg applies to both). Needs a full equirect.
+   */
+  function createDualDiscConverter(src, width, height, components, o = {}) {
+    const z = createConverter(src, width, height, components, { ...o, layout: "disc", centre: "zenith" });
+    const n = createConverter(src, width, height, components, { ...o, layout: "disc", centre: "nadir", sharedLevels: z.levels });
+    const N = z.size, OC = z.outComponents;
+    let tz = null, tn = null;
+    function renderRows(row0, row1, out) {
+      const rows = row1 - row0, len = rows * N * OC;
+      if (!tz || tz.length < len) { tz = new Float32Array(len); tn = new Float32Array(len); }
+      z.renderRows(row0, row1, tz);
+      n.renderRows(row0, row1, tn);
+      for (let r = 0; r < rows; r++) {
+        out.set(tz.subarray(r * N * OC, (r + 1) * N * OC), r * 2 * N * OC);
+        out.set(tn.subarray(r * N * OC, (r + 1) * N * OC), (r * 2 + 1) * N * OC);
+      }
+    }
+    return { width: 2 * N, height: N, size: N, layout: "disc", centre: "both", outComponents: OC, elTop: z.elTop, elBottom: z.elBottom, renderRows };
+  }
+
+  /**
+   * The way back from a side-by-side image (zenith disc left, nadir disc
+   * right, each size x size): el >= 0 rows come from the zenith disc, the rest
+   * from the nadir disc. Options as createDiscToEquirect (without centre).
+   * Always 3 channels when the source is RGB: every direction is covered.
+   */
+  function createDualDiscToEquirect(src, size, components, o = {}) {
+    const C = components, N = size;
+    const left = new Float32Array(N * N * C), right = new Float32Array(N * N * C);
+    for (let y = 0; y < N; y++) {
+      left.set(src.subarray((y * 2 * N) * C, (y * 2 * N + N) * C), y * N * C);
+      right.set(src.subarray((y * 2 * N + N) * C, (y * 2 + 2) * N * C), y * N * C);
+    }
+    const z = createDiscToEquirect(left, N, C, { ...o, centre: "zenith" });
+    const n = createDiscToEquirect(right, N, C, { ...o, centre: "nadir" });
+    const W = z.width, H = z.height, elTop = o.elTop ?? 90, elBottom = o.elBottom ?? -90;
+    const useAlpha = C === 4 && !o.ignoreAlpha, OC = useAlpha ? 4 : 3, ZC = z.outComponents, NC = n.outComponents;
+    const rowZ = new Float32Array(W * ZC), rowN = new Float32Array(W * NC);
+    function renderRows(row0, row1, out) {
+      for (let row = row0; row < row1; row++) {
+        const el = elTop - (row + 0.5) * (elTop - elBottom) / H;
+        const fromZ = el >= 0, buf = fromZ ? rowZ : rowN, BC = fromZ ? ZC : NC;
+        (fromZ ? z : n).renderRows(row, row + 1, buf);
+        const base = (row - row0) * W * OC;
+        for (let x = 0; x < W; x++) {
+          for (let c = 0; c < OC; c++) out[base + x * OC + c] = buf[x * BC + c];
+        }
+      }
+    }
+    return { width: W, height: H, outComponents: OC, centre: "both", renderRows };
+  }
+
   /** Reference-compatible one-shot call: RGBA Float32Array in, RGBA size*size*4 out. */
   function equirectToSkyLayout(src, width, height, o = {}) {
     const conv = createConverter(src, width, height, 4, o);
@@ -341,7 +398,7 @@
 
   const api = {
     frameGeometry, frameInverse, frameForward, discForward, discInverse,
-    elevationRangeFromAspect, outputSuffix, createConverter, createDiscToEquirect, equirectToSkyLayout
+    elevationRangeFromAspect, outputSuffix, createConverter, createDiscToEquirect, createDualDiscConverter, createDualDiscToEquirect, equirectToSkyLayout
   };
   root.SkyLayout = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

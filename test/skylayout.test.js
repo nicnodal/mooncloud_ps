@@ -228,6 +228,35 @@ function psnr(a, b, comps, mask) {
   check("half equirect from zenith disc is 3 channels", bk.outComponents === 3);
 }
 
+// ---- full stereographic: zenith + nadir side by side, and back
+{
+  const w = 1024, h = 512, D = 512;
+  const f = (az, el) => { const a = az * Math.PI / 180, e = el * Math.PI / 180;
+    return [0.5 + 0.4 * Math.sin(a) * Math.cos(e), 0.5 + 0.3 * Math.sin(e), 0.5 + 0.4 * Math.cos(a) * Math.cos(e)]; };
+  const src = new Float32Array(w * h * 3);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) src.set(f((x + 0.5) / w * 360 - 180, 90 - (y + 0.5) / h * 180), (y * w + x) * 3);
+  const o = { size: D, skirtDeg: 5, yawDeg: 20 };
+  const dual = S.createDualDiscConverter(src, w, h, 3, o);
+  const img = new Float32Array(dual.width * dual.height * 3);
+  dual.renderRows(0, 100, img.subarray(0, 100 * dual.width * 3));
+  dual.renderRows(100, D, img.subarray(100 * dual.width * 3));
+  // halves equal the single discs
+  const zc = S.createConverter(src, w, h, 3, { ...o, layout: "disc" }), nc = S.createConverter(src, w, h, 3, { ...o, layout: "disc", centre: "nadir" });
+  const zo = new Float32Array(D * D * 3), no = new Float32Array(D * D * 3); zc.renderRows(0, D, zo); nc.renderRows(0, D, no);
+  let m = 0;
+  for (let y = 0; y < D; y++) for (let x = 0; x < D * 3; x++) {
+    m = Math.max(m, Math.abs(img[y * 2 * D * 3 + x] - zo[y * D * 3 + x]), Math.abs(img[y * 2 * D * 3 + D * 3 + x] - no[y * D * 3 + x]));
+  }
+  check("side by side = zenith disc | nadir disc", dual.width === 2 * D && dual.height === D && m === 0, `max diff ${m}`);
+  check("full disc suffix", S.outputSuffix("disc", 4096, "both") === "_fulldisc4096");
+  const back = S.createDualDiscToEquirect(img, D, 3, { skirtDeg: 5, yawDeg: 20, width: w, height: h });
+  const out = new Float32Array(w * h * back.outComponents); back.renderRows(0, h, out);
+  let se = 0;
+  for (let i = 0; i < w * h; i++) for (let c = 0; c < 3; c++) { const d = out[i * 3 + c] - src[i * 3 + c]; se += d * d; }
+  const p = 10 * Math.log10(1 / (se / (w * h * 3)));
+  check("equirect -> side by side -> equirect", back.outComponents === 3 && p > 40, `PSNR ${p.toFixed(1)} dB, ${back.outComponents} channels`);
+}
+
 // ---- timing at a realistic ratio (scaled down 4x each way from 12K half -> 4096)
 {
   const w = 3072, h = 768, src = randomImage(w, h, 3, 3);

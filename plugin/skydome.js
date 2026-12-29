@@ -11,10 +11,13 @@
   const { app, imaging, core, action, constants } = require("photoshop");
   const SL = globalThis.SkyLayout;
 
-  const SKYDOME_BUILD = "2026-12-29 skydome-v2.8 disc EXR export + corners";
+  const SKYDOME_BUILD = "2026-12-29 skydome-v2.9 full disc (zenith + nadir side by side)";
   const SETTINGS_KEY = "mooncloud.skyDome.v1";
   const DEFAULTS = { layout: "frame", size: 4096, yawDeg: 0, bandDeg: 10, minSamples: 3, skirtDeg: 0, corners: "extend", centre: "zenith" };
   const SIZES = [2048, 4096, 8192];
+  // disc centre: "zenith", "nadir" or "both" (full: zenith | nadir side by side, 2:1)
+  const centreOf = (v) => (v === "nadir" || v === "both" ? v : "zenith");
+  const needsGround = (centre) => centre === "nadir" || centre === "both";
   const READ_BAND_BYTES = 64 * 1024 * 1024; // source rows read per getPixels
   const WRITE_BAND_ROWS = 64; // output rows rendered per putPixels
   const U16_ONE = 32768; // Photoshop's 16-bit white
@@ -131,7 +134,7 @@
     setToggle("sdLayout", s.layout);
     setToggle("sdSize", s.size);
     setToggle("sdCorners", s.corners);
-    setToggle("sdCentre", s.centre === "nadir" ? "nadir" : "zenith");
+    setToggle("sdCentre", centreOf(s.centre));
     document.getElementById("sdYaw").value = String(s.yawDeg);
     document.getElementById("sdBand").value = String(s.bandDeg);
     document.getElementById("sdSamples").value = String(s.minSamples);
@@ -145,11 +148,12 @@
       document.getElementById("sdCentreOpts").hidden = layout !== "disc";
       const hint = document.getElementById("sdLayoutHint");
       if (hint) hint.textContent = layout === "disc"
-        ? "Disc: one stereographic disc, zenith (or nadir) in the centre, no seams"
+        ? "Disc: stereographic, zenith or nadir in the centre, or both side by side"
         : "Frame: 4 horizon strips + cap, most detail at the horizon";
       const centre = readToggle("sdCentre") || "zenith";
       document.getElementById("sdOutName").textContent = src.baseName + SL.outputSuffix(layout, size, centre) +
-        (layout === "disc" && centre === "nadir" && src.elBottom > -1 ? "  (needs a full equirect: this source has no ground)" : "");
+        (layout === "disc" && centre === "both" ? `  (${2 * size}x${size})` : "") +
+        (layout === "disc" && needsGround(centre) && src.elBottom > -1 ? "  (needs a full equirect: this source has no ground)" : "");
     };
     for (const groupId of ["sdLayout", "sdSize", "sdCorners", "sdCentre"]) {
       for (const el of document.querySelectorAll(`#${groupId} .sdopt`)) {
@@ -190,7 +194,7 @@
       minSamples: Math.round(numberField("sdSamples", DEFAULTS.minSamples, 1, 8)),
       skirtDeg: numberField("sdSkirt", DEFAULTS.skirtDeg, 0, 85),
       corners: ["extend", "black", "transparent"].includes(readToggle("sdCorners")) ? readToggle("sdCorners") : "extend",
-      centre: readToggle("sdCentre") === "nadir" ? "nadir" : "zenith"
+      centre: centreOf(readToggle("sdCentre"))
     };
     if (!SIZES.includes(out.size)) out.size = DEFAULTS.size;
     await saveSettings(out);
@@ -432,8 +436,8 @@
       log("sky dome: cancelled");
       return;
     }
-    if (opts.layout === "disc" && opts.centre === "nadir" && src.elBottom > -1) {
-      const msg = `A nadir disc needs the ground: this source only goes down to ${fmtDeg(src.elBottom)} (${src.note}). Use a full 2:1 equirect, or Zenith.`;
+    if (opts.layout === "disc" && needsGround(opts.centre) && src.elBottom > -1) {
+      const msg = `A ${opts.centre === "both" ? "full (zenith + nadir)" : "nadir"} disc needs the ground: this source only goes down to ${fmtDeg(src.elBottom)} (${src.note}). Use a full 2:1 equirect, or Zenith.`;
       log("sky dome check: " + msg, true);
       await app.showAlert(msg);
       return;
@@ -444,7 +448,7 @@
       (opts.layout === "frame" ? `band ${opts.bandDeg}` : `${opts.centre} centre, skirt ${opts.skirtDeg}, corners ${opts.corners}`) +
       `, minSamples ${opts.minSamples})`);
 
-    let outDoc = null;
+    let outDoc = null, outW = opts.size;
     const t0 = Date.now();
     const times = {};
     await core.executeAsModal(async (executionContext) => {
@@ -459,7 +463,8 @@
         // 2. rip-map (10-15%)
         report(0.1, "preparing");
         t = Date.now();
-        const conv = SL.createConverter(source.data, src.width, src.rows, source.components, {
+        const dual = opts.layout === "disc" && opts.centre === "both";
+        const conv = (dual ? SL.createDualDiscConverter : SL.createConverter)(source.data, src.width, src.rows, source.components, {
           layout: opts.layout, size: opts.size, elTop: src.elTop, elBottom: src.elBottom,
           yawDeg: opts.yawDeg, bandDeg: opts.bandDeg, skirtDeg: opts.skirtDeg, centre: opts.centre,
           minSamples: opts.minSamples, corners: opts.corners,
@@ -478,7 +483,8 @@
         } catch (err) {
           profile = undefined;
         }
-        outDoc = await createDomeDoc(outName, opts.size, src.depth, profile);
+        outW = dual ? 2 * opts.size : opts.size;
+        outDoc = await createDomeDoc(outName, outW, src.depth, profile, opts.size);
         const outLayer = outDoc.layers[0];
         try {
           outLayer.name = outName;
@@ -486,7 +492,7 @@
           // cosmetic
         }
         t = Date.now();
-        const putMs = await writeResult(outDoc, outLayer, opts.size, opts.size, conv.outComponents, src.depth,
+        const putMs = await writeResult(outDoc, outLayer, outW, opts.size, conv.outComponents, src.depth,
           conv.renderRows, executionContext, (f) => report(0.15 + 0.85 * f, `${opts.layout} ${opts.size}`));
         times.render = Date.now() - t - putMs;
         times.write = putMs;
@@ -510,7 +516,7 @@
 
     const secs = ((Date.now() - t0) / 1000).toFixed(1);
     log(`sky dome: done in ${secs}s (read ${times.read} ms, prepare ${times.prepare} ms, render ${times.render} ms, write ${times.write} ms)`);
-    showToast(`Created ${outName} (${opts.size}x${opts.size}) in ${secs}s. Source untouched.`, null);
+    showToast(`Created ${outName} (${outW}x${opts.size}) in ${secs}s. Source untouched.`, null);
   }
 
   // ---- DOME > FROM DISC: a stereographic disc back to an equirect
@@ -520,7 +526,7 @@
     half2: { label: "half 2:1 (sky stretched, like the HALF toggle)", elBottom: 0, aspect: 2 },
     half4: { label: "half 4:1", elBottom: 0, aspect: 4 }
   };
-  const DISC_SUFFIX = /_(sky|nadir)disc\d*$/i;
+  const DISC_SUFFIX = /_(sky|nadir|full)disc\d*$/i;
 
   function describeDisc(doc) {
     const W = Math.round(doc.width), H = Math.round(doc.height);
@@ -528,12 +534,14 @@
       : doc.bitsPerChannel === constants.BitsPerChannelType.SIXTEEN ? 16 : 8;
     const problems = [];
     if (doc.mode !== constants.DocumentMode.RGB) problems.push("The document must be in RGB mode.");
-    if (W !== H) problems.push(`${W}x${H} isn't square; a disc document is (e.g. name_skydisc4096).`);
+    const dual = W === 2 * H;
+    if (W !== H && !dual) problems.push(`${W}x${H} is neither square (one disc) nor 2:1 (zenith | nadir side by side).`);
     const name = String(doc.name || doc.title || "sky").replace(/\.[^.]+$/, "");
     const m = name.match(DISC_SUFFIX);
     return {
       width: W, height: H, rows: H, depth, problems,
-      nameCentre: m ? (m[1].toLowerCase() === "nadir" ? "nadir" : "zenith") : null,
+      dual, discSize: H,
+      nameCentre: dual ? "both" : m ? (m[1].toLowerCase() === "nadir" ? "nadir" : "zenith") : null,
       baseName: name.replace(DISC_SUFFIX, "")
     };
   }
@@ -543,13 +551,14 @@
     const s = await loadSettings();
     const init = {
       centre: src.nameCentre || (s.centre === "nadir" ? "nadir" : "zenith"),
+      dual: src.dual,
       skirtDeg: s.skirtDeg, yawDeg: s.yawDeg,
       range: BACK_RANGES[s.backRange] ? s.backRange : "full",
-      width: BACK_WIDTHS.includes(s.backWidth) ? s.backWidth : Math.min(16384, Math.max(4096, 2 * src.width))
+      width: BACK_WIDTHS.includes(s.backWidth) ? s.backWidth : Math.min(16384, Math.max(4096, 2 * src.discSize))
     };
     if (!dlg || typeof dlg.uxpShowModal !== "function") return init;
     document.getElementById("dbSource").textContent = `${src.baseName}: ${src.width}x${src.height}, ${src.depth}-bit` +
-      (src.nameCentre ? `, ${src.nameCentre} disc (from its name)` : ", disc type not in the name");
+      (src.dual ? ", zenith | nadir side by side (2:1)" : src.nameCentre ? `, ${src.nameCentre} disc (from its name)` : ", disc type not in the name");
     setToggle("dbCentre", init.centre);
     setToggle("dbRange", init.range);
     setToggle("dbWidth", init.width);
@@ -565,6 +574,8 @@
     for (const groupId of ["dbCentre", "dbRange", "dbWidth"]) {
       for (const el of document.querySelectorAll(`#${groupId} .sdopt`)) {
         el.onclick = () => {
+          // a 2:1 image is always "both"; a square one never is
+          if (groupId === "dbCentre" && (src.dual !== (el.getAttribute("data-value") === "both"))) return;
           setToggle(groupId, el.getAttribute("data-value"));
           refresh();
         };
@@ -574,7 +585,7 @@
     const result = await dlg.uxpShowModal({ title: "Disc to Equirect", resize: "none" });
     if (result !== "convert") return null;
     const out = {
-      centre: readToggle("dbCentre") === "nadir" ? "nadir" : "zenith",
+      centre: src.dual ? "both" : readToggle("dbCentre") === "nadir" ? "nadir" : "zenith",
       skirtDeg: numberField("dbSkirt", 0, 0, 85),
       yawDeg: numberField("dbYaw", 0, -360, 360),
       range: BACK_RANGES[readToggle("dbRange")] ? readToggle("dbRange") : "full",
@@ -601,7 +612,7 @@
       return;
     }
     const range = BACK_RANGES[opts.range];
-    if (opts.centre === "nadir" && range.elBottom === 0) {
+    if (opts.centre !== "both" && opts.centre === "nadir" && range.elBottom === 0) {
       await app.showAlert("A nadir disc holds the ground, not the sky. Choose full 2:1.");
       return;
     }
@@ -617,7 +628,7 @@
       try {
         report(0, "reading disc");
         const source = await readSource(srcDoc, src, executionContext, (f) => report(0.1 * f, "reading disc"));
-        const conv = SL.createDiscToEquirect(source.data, src.width, source.components, {
+        const conv = (src.dual ? SL.createDualDiscToEquirect : SL.createDiscToEquirect)(source.data, src.discSize, source.components, {
           centre: opts.centre, skirtDeg: opts.skirtDeg, yawDeg: opts.yawDeg,
           width: W, height: H, elTop: 90, elBottom: range.elBottom, ignoreAlpha: true
         });
@@ -665,7 +676,7 @@
   // saves as EXR and closes.
   async function discDefaults() {
     const s = await loadSettings();
-    return { size: SIZES.includes(s.size) ? s.size : 4096, centre: s.centre === "nadir" ? "nadir" : "zenith", corners: s.corners === "black" ? "black" : "extend", skirtDeg: s.skirtDeg, yawDeg: s.yawDeg };
+    return { size: SIZES.includes(s.size) ? s.size : 4096, centre: centreOf(s.centre), corners: s.corners === "black" ? "black" : "extend", skirtDeg: s.skirtDeg, yawDeg: s.yawDeg };
   }
   async function sourceNote(doc) {
     return describeSource(doc).note;
@@ -675,13 +686,13 @@
     const src = describeSource(srcDoc);
     if (src.problems.length) throw new Error(src.problems.join(" "));
     const size = SIZES.includes(disc.size) ? disc.size : 4096;
-    const centre = disc.centre === "nadir" ? "nadir" : "zenith";
+    const centre = centreOf(disc.centre);
     const skirtDeg = Math.min(85, Math.max(0, Number(disc.skirtDeg) || 0)), yawDeg = Number(disc.yawDeg) || 0;
-    if (centre === "nadir" && src.elBottom > -1) throw new Error(`a nadir disc needs a full equirect; this one only goes down to ${fmtDeg(src.elBottom)}`);
+    if (needsGround(centre) && src.elBottom > -1) throw new Error(`a ${centre === "both" ? "full (zenith + nadir)" : "nadir"} disc needs a full equirect; this one only goes down to ${fmtDeg(src.elBottom)}`);
     const report = (value, phase) => executionContext.reportProgress({ value, commandName: `Exporting disc EXR: ${phase}` });
-    log(`export disc: ${src.width}x${src.rows} (el ${src.elTop}..${src.elBottom.toFixed(1)}) -> ${size}x${size}, ${centre} centre, skirt ${skirtDeg}, yaw ${yawDeg}, corners ${disc.corners === "black" ? "black" : "extend"}`);
+    log(`export disc: ${src.width}x${src.rows} (el ${src.elTop}..${src.elBottom.toFixed(1)}) -> ${centre === "both" ? 2 * size : size}x${size}, ${centre} centre, skirt ${skirtDeg}, yaw ${yawDeg}, corners ${disc.corners === "black" ? "black" : "extend"}`);
     const source = await readSource(srcDoc, src, executionContext, (f) => report(0.1 * f, "reading"));
-    const conv = SL.createConverter(source.data, src.width, src.rows, source.components, {
+    const conv = (centre === "both" ? SL.createDualDiscConverter : SL.createConverter)(source.data, src.width, src.rows, source.components, {
       layout: "disc", size, elTop: src.elTop, elBottom: src.elBottom, centre,
       yawDeg, skirtDeg, minSamples: s.minSamples, ignoreAlpha: true,
       // the EXR has no alpha, so no transparent corners: extend the edge, or black (3 channels either way)
@@ -693,9 +704,10 @@
     } catch (err) {
       profile = undefined;
     }
-    const outDoc = await createDomeDoc("Mooncloud disc EXR export", size, 32, profile);
+    const outW = centre === "both" ? 2 * size : size;
+    const outDoc = await createDomeDoc("Mooncloud disc EXR export", outW, 32, profile, size);
     try {
-      await writeResult(outDoc, outDoc.layers[0], size, size, conv.outComponents, 32, conv.renderRows, executionContext,
+      await writeResult(outDoc, outDoc.layers[0], outW, size, conv.outComponents, 32, conv.renderRows, executionContext,
         (f) => report(0.1 + 0.85 * f, `disc ${size}`));
     } catch (err) {
       try {

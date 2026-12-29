@@ -434,6 +434,7 @@
         <div class="sdrow" id="exportDiscCentre" style="margin-left: 8px">
           <div class="sdopt" data-value="zenith">ZENITH</div>
           <div class="sdopt" data-value="nadir">NADIR</div>
+          <div class="sdopt" data-value="both" title="Zenith and nadir discs side by side: 2:1, e.g. 8192x4096 at 4096">BOTH</div>
         </div>
         <div class="sdrow" id="exportDiscCorners" style="margin-left: 8px" title="Corners outside the disc: extend the edge colour, or black">
           <div class="sdopt" data-value="extend">EXTEND</div>
@@ -469,7 +470,8 @@
       <div class="sdrow" id="sdCentre">
         <div class="sdopt" data-value="zenith">ZENITH (SKY)</div>
         <div class="sdopt" data-value="nadir">NADIR (GROUND)</div>
-        <span class="sdhint">Nadir needs a full equirect; seen from above, East on the right</span>
+        <div class="sdopt" data-value="both">BOTH (2:1)</div>
+        <span class="sdhint">Nadir and Both need a full equirect; Both = zenith | nadir side by side</span>
       </div>
     </div>
     <div class="elabel">SIZE</div>
@@ -514,6 +516,7 @@
       <div class="sdrow" id="dbCentre">
         <div class="sdopt" data-value="zenith">ZENITH (SKY)</div>
         <div class="sdopt" data-value="nadir">NADIR (GROUND)</div>
+        <div class="sdopt" data-value="both">BOTH (2:1)</div>
       </div>
       <div class="sdfield"><span class="sdflabel">Skirt past the horizon</span><sp-textfield id="dbSkirt" type="number"></sp-textfield><span class="sdhint">deg, 0 if made with the default</span></div>
       <div class="sdfield"><span class="sdflabel">Yaw (azimuth at image centre)</span><sp-textfield id="dbYaw" type="number"></sp-textfield><span class="sdhint">deg, 0 = North</span></div>

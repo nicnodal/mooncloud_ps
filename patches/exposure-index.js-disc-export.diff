@@ -1,15 +1,15 @@
 --- index.js.orig	2026-12-29 22:37:24.079348939 +0000
-+++ index.js	2026-12-29 22:50:11.971382508 +0000
++++ index.js	2026-12-29 23:04:37.900370893 +0000
 @@ -7,7 +7,7 @@
  const DEFAULT_PREVIEW = { resolution: "2k", color: "srgb", exposure: 0 };
  const PANEL_ID = "equirectPanel"; // must match manifest.json entrypoints[0].id
  const MC_KEY_FILENAME = "mooncloud.json";
 -const BUILD = "2026-11-15 mooncloud-review-self-hosted"; // logged at startup, to confirm which copy is loaded
-+const BUILD = "2026-12-29 mooncloud-review-self-hosted + disc export v3"; // logged at startup, to confirm which copy is loaded
++const BUILD = "2026-12-29 mooncloud-review-self-hosted + disc export v4"; // logged at startup, to confirm which copy is loaded
  
  // ---------- Mooncloud API key storage ----------
  // The webview's localStorage throws "Storage is not supported" (UXP
-@@ -1145,46 +1145,99 @@
+@@ -1145,46 +1145,101 @@
    return clean || fallback;
  }
  
@@ -79,7 +79,9 @@
 +    discOpts.hidden = !isDisc();
 +    if (isDisc()) {
 +      const centre = picked("exportDiscCentre");
-+      noteEl.textContent = `From ${srcNote}` + (centre === "nadir" && /half/.test(srcNote) ? ". Nadir needs a full equirect." : "");
++      const size = parseInt(picked("exportDiscSize"), 10) || 4096;
++      noteEl.textContent = `${centre === "both" ? 2 * size : size}x${size} from ${srcNote}` +
++        (centre !== "zenith" && /half/.test(srcNote) ? `. ${centre === "both" ? "Both" : "Nadir"} needs a full equirect.` : "");
 +    } else {
 +      noteEl.textContent = (plan.croppedRows > 0 ? `Bottom ${plan.croppedRows} rows cropped. ` : "") +
 +        (plan.srcWidth === EXPORT_WIDTH ? "No resampling." : `Area-average downscale from ${plan.srcWidth}x${plan.srcHeight}.`);
@@ -123,7 +125,7 @@
 +  saveName();
 +  state.disc = {
 +    size: parseInt(picked("exportDiscSize"), 10) || 4096,
-+    centre: picked("exportDiscCentre") === "nadir" ? "nadir" : "zenith",
++    centre: ["nadir", "both"].includes(picked("exportDiscCentre")) ? picked("exportDiscCentre") : "zenith",
 +    corners: picked("exportDiscCorners") === "black" ? "black" : "extend",
 +    skirtDeg: num("exportDiscSkirt", 0, 0, 85),
 +    yawDeg: num("exportDiscYaw", 0, -360, 360)
@@ -132,7 +134,7 @@
  }
  
  function setExportDialogMenuState(shown) {
-@@ -1350,25 +1403,43 @@
+@@ -1350,25 +1405,43 @@
    const existingOut = await getEntryOrNull(skyboxFolder, "out");
    const existingDate = existingOut ? await getEntryOrNull(existingOut, plan.dateFolder) : null;
    const docSettings = await readDocSettings(srcDoc);
@@ -184,7 +186,7 @@
      const exists = !!(existingDate && (await getEntryOrNull(existingDate, outName + ".exr")));
      if (exists && !(await confirmOverwrite(`${plan.skyboxFolderPath}/out/${plan.dateFolder}/${outName}.exr`))) {
        log("export cancelled, existing file kept");
-@@ -1388,7 +1459,7 @@
+@@ -1388,7 +1461,7 @@
      const dstW = EXPORT_WIDTH, dstH = EXPORT_HEIGHT;
      const xw = areaWeights(srcW, dstW);
      const yw = areaWeights(srcH, dstH);
@@ -193,7 +195,7 @@
  
      let profile;
      try {
-@@ -1396,11 +1467,16 @@
+@@ -1396,11 +1469,16 @@
      } catch (err) {
        profile = undefined;
      }
@@ -211,7 +213,7 @@
        const rowAcc = new Float32Array(srcW * 3);
  
        for (let b0 = 0; b0 < dstH; b0 += EXPORT_BAND_ROWS) {
-@@ -1474,6 +1550,7 @@
+@@ -1474,6 +1552,7 @@
          executionContext.reportProgress({ value: b1 / dstH, commandName: "Exporting skybox EXR" });
          if ((b0 / EXPORT_BAND_ROWS) % 16 === 0) log(`export: rows ${b0}-${b1} of ${dstH}`);
        }
