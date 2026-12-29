@@ -263,7 +263,18 @@
     }
 
     /* Convert to Sky Dome dialog */
-    /* dialog body scrolls so the Convert button always stays on screen */
+    /* Cancel / Convert sit in the header: UXP doesn't grow a modal to fit,
+       so a footer can end up below the dialog's visible area */
+    .sdhead {
+      display: flex;
+      align-items: center;
+    }
+
+    .sdhead sp-button {
+      margin-left: 8px;
+    }
+
+    /* dialog body scrolls (if UXP honours max-height) */
     .sdbody {
       max-height: 440px;
       overflow-y: auto;
@@ -404,7 +415,11 @@
     </div>
   </dialog>
   <dialog id="skyDomeDialog">
-    <div class="ehead">Convert to Sky Dome</div>
+    <div class="ehead sdhead">
+      <span style="flex: 1">Convert to Sky Dome</span>
+      <sp-button id="sdCancelBtn" variant="secondary" quiet>Cancel</sp-button>
+      <sp-button id="sdOkBtn" variant="cta">Convert</sp-button>
+    </div>
     <div class="sdbody">
     <div class="elabel">SOURCE (visible layers, not modified)</div>
     <div id="sdSource"></div>
@@ -412,7 +427,7 @@
     <div class="sdrow" id="sdLayout">
       <div class="sdopt" data-value="frame">FRAME</div>
       <div class="sdopt" data-value="disc">DISC</div>
-      <span class="sdhint">Frame: 4 horizon strips + cap, most detail at the horizon</span>
+      <span class="sdhint" id="sdLayoutHint">Frame: 4 horizon strips + cap, most detail at the horizon</span>
     </div>
     <div id="sdCentreOpts">
       <div class="elabel">DISC CENTRE</div>
@@ -450,14 +465,13 @@
     <div class="elabel">NEW DOCUMENT</div>
     <div id="sdOutName"></div>
     </div>
-    <div class="efoot">
-      <span style="flex: 1"></span>
-      <sp-button id="sdCancelBtn" variant="secondary" quiet>Cancel</sp-button>
-      <sp-button id="sdOkBtn" variant="cta">Convert</sp-button>
-    </div>
   </dialog>
   <dialog id="discBackDialog">
-    <div class="ehead">Disc to Equirect</div>
+    <div class="ehead sdhead">
+      <span style="flex: 1">Disc to Equirect</span>
+      <sp-button id="dbCancelBtn" variant="secondary" quiet>Cancel</sp-button>
+      <sp-button id="dbOkBtn" variant="cta">Convert</sp-button>
+    </div>
     <div class="sdbody">
       <div class="elabel">SOURCE (visible layers, not modified)</div>
       <div id="dbSource"></div>
@@ -482,11 +496,6 @@
       </div>
       <div class="elabel">NEW DOCUMENT</div>
       <div id="dbOutName"></div>
-    </div>
-    <div class="efoot">
-      <span style="flex: 1"></span>
-      <sp-button id="dbCancelBtn" variant="secondary" quiet>Cancel</sp-button>
-      <sp-button id="dbOkBtn" variant="cta">Convert</sp-button>
     </div>
   </dialog>
   <dialog id="overwriteDialog">

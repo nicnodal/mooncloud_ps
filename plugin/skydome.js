@@ -11,7 +11,7 @@
   const { app, imaging, core, action, constants } = require("photoshop");
   const SL = globalThis.SkyLayout;
 
-  const SKYDOME_BUILD = "2026-12-20 skydome-v2.4 disc to equirect + scrolling dialog";
+  const SKYDOME_BUILD = "2026-12-29 skydome-v2.5 buttons in dialog header";
   const SETTINGS_KEY = "mooncloud.skyDome.v1";
   const DEFAULTS = { layout: "frame", size: 4096, yawDeg: 0, bandDeg: 10, minSamples: 3, skirtDeg: 0, corners: "extend", centre: "zenith" };
   const SIZES = [2048, 4096, 8192];
@@ -143,6 +143,10 @@
       document.getElementById("sdFrameOpts").hidden = layout !== "frame";
       document.getElementById("sdDiscOpts").hidden = layout !== "disc";
       document.getElementById("sdCentreOpts").hidden = layout !== "disc";
+      const hint = document.getElementById("sdLayoutHint");
+      if (hint) hint.textContent = layout === "disc"
+        ? "Disc: one stereographic disc, zenith (or nadir) in the centre, no seams"
+        : "Frame: 4 horizon strips + cap, most detail at the horizon";
       const centre = readToggle("sdCentre") || "zenith";
       document.getElementById("sdOutName").textContent = src.baseName + SL.outputSuffix(layout, size, centre) +
         (layout === "disc" && centre === "nadir" && src.elBottom > -1 ? "  (needs a full equirect: this source has no ground)" : "");
