@@ -1,6 +1,18 @@
 --- a/plugin/index.html
 +++ b/plugin/index.html
-@@ -200,17 +200,6 @@
+@@ -165,8 +165,10 @@
+       padding: 0 4px;
+     }
+ 
++    /* resizable (uxpShowModal resize: both): fill the window, never under 440 */
+     #exportDialog {
+-      width: 440px;
++      width: auto;
++      min-width: 440px;
+       background: #14181c;
+       color: #e7e9ea;
+     }
+@@ -200,17 +202,6 @@
        width: 18px;
      }
  
@@ -18,7 +30,17 @@
  
      .ename {
        display: flex;
-@@ -243,13 +232,6 @@
+@@ -218,7 +209,8 @@
+     }
+ 
+     .ename sp-textfield {
+-      flex: 1;
++      flex-grow: 1;
++      width: 0;
+     }
+ 
+     .eext {
+@@ -243,13 +235,6 @@
        margin-top: 6px;
      }
  
@@ -32,7 +54,7 @@
  
      #exportCopyExists {
        font-size: 11px;
-@@ -278,7 +260,8 @@
+@@ -278,7 +263,8 @@
      .efoot {
        display: flex;
        align-items: center;
@@ -42,7 +64,7 @@
      }
  
      .efoot sp-checkbox {
-@@ -385,6 +368,189 @@
+@@ -385,6 +371,201 @@
      #sdDiscOpts[hidden] {
        display: none;
      }
@@ -66,7 +88,8 @@
 +
 +    #exportPath,
 +    #exportCopyPath {
-+      flex: 1;
++      flex-grow: 1;
++      width: 0;
 +      font-family: Consolas, ui-monospace, monospace;
 +      font-size: 10px;
 +      color: #8b949a;
@@ -108,6 +131,10 @@
 +      display: none;
 +    }
 +
++    #exportClash {
++      color: #ff6a5a;
++    }
++
 +    .xwarn {
 +      font-size: 10px;
 +      color: #ffb066;
@@ -116,7 +143,8 @@
 +
 +    .xseg {
 +      display: flex;
-+      flex: 1;
++      flex-grow: 1;
++      width: 0;
 +    }
 +
 +    .xseg .sdopt {
@@ -124,6 +152,10 @@
 +      text-align: center;
 +      margin-right: 3px;
 +      padding: 5px 2px;
++    }
++
++    #exportFormat {
++      width: auto;
 +    }
 +
 +    .xfmt {
@@ -161,7 +193,8 @@
 +    }
 +
 +    .xopts {
-+      flex: 1;
++      flex-grow: 1;
++      width: 0;
 +    }
 +
 +    .xinfo {
@@ -189,7 +222,8 @@
 +    }
 +
 +    .xrange {
-+      flex: 1;
++      flex-grow: 1;
++      width: 0;
 +      margin-right: 6px;
 +    }
 +
@@ -232,7 +266,7 @@
    </style>
  </head>
  
-@@ -432,45 +598,66 @@
+@@ -432,45 +613,67 @@
        <sp-button id="exportCancelBtn" variant="secondary" quiet>Cancel</sp-button>
        <sp-button id="exportOkBtn" variant="cta">Export</sp-button>
      </div>
@@ -261,6 +295,7 @@
 +      <div class="ename"><sp-textfield id="exportNameInput" placeholder="file name"></sp-textfield><span class="eext">.exr</span><span class="xpill" id="exportNameAuto" title="Follows the format and size until you type">Auto</span><span class="tlink" id="exportNameReset" hidden>Reset</span></div>
 +      <div class="xrow" style="margin-top: 6px">
 +        <span id="exportPath"></span>
++        <span class="xwarn" id="exportClash" hidden></span>
 +        <span class="xwarn" id="exportOverwrite" hidden>Overwrites</span>
 +        <span class="tlink" id="exportOpenOut" title="Open the output folder">Open</span>
 +      </div>
@@ -340,7 +375,7 @@
  const PANEL_ID = "equirectPanel"; // must match manifest.json entrypoints[0].id
  const MC_KEY_FILENAME = "mooncloud.json";
 -const BUILD = "2026-12-29 mooncloud-review-self-hosted + disc export v5 copy-to"; // logged at startup, to confirm which copy is loaded
-+const BUILD = "2026-12-29 mooncloud-review-self-hosted + export dialog v6 (option A)"; // logged at startup, to confirm which copy is loaded
++const BUILD = "2026-12-29 mooncloud-review-self-hosted + export dialog v6.1 (resizable)"; // logged at startup, to confirm which copy is loaded
  
  // ---------- Mooncloud API key storage ----------
  // The webview's localStorage throws "Storage is not supported" (UXP
@@ -362,7 +397,7 @@
  }
  
  async function getEntryOrNull(parent, name) {
-@@ -1145,79 +1145,194 @@
+@@ -1145,79 +1145,200 @@
    return clean || fallback;
  }
  
@@ -525,6 +560,12 @@
 +    warn.hidden = !(isDisc() && state.key !== "zenith" && halfSource);
 +    warn.textContent = `${state.key === "both" ? "Pair" : "Nadir"} needs a full equirect (this is ${srcNote}).`;
 +    drawPreview();
++    // Two formats with the same name would write the same file: say which.
++    const labels = { equirect: "Equirectangular", zenith: "Disc - Zenith", nadir: "Disc - Nadir", both: "Disc - Pair" };
++    const clash = EXPORT_FORMATS.filter((k) => k !== state.key &&
++      (state.names[k] || exportAutoName(plan.baseName, k, state.disc.size)).toLowerCase() === name.toLowerCase());
++    $("exportClash").hidden = !clash.length;
++    $("exportClash").textContent = clash.length ? `Same name as ${clash.map((k) => labels[k]).join(", ")}` : "";
 +    $("exportOverwrite").hidden = !(existingDateFolder && (await getEntryOrNull(existingDateFolder, name + ".exr")));
      state.copy.on = !!copyCheck.checked && !!state.copy.path;
 -    copyPathEl.textContent = state.copy.path ? `${state.copy.path}/${name}.exr` : "no folder chosen";
@@ -606,7 +647,7 @@
      try {
        const folder = await fs.getFolder();
        if (folder) {
-@@ -1229,47 +1344,26 @@
+@@ -1229,47 +1350,26 @@
      }
      refresh();
    };
@@ -646,7 +687,7 @@
  
 -  const result = await dlg.uxpShowModal({ title: "Export EXR", resize: "none" });
 -  if (result !== "export") return null;
-+  const res = await dlg.uxpShowModal({ title: "Export EXR", resize: "none" });
++  const res = await dlg.uxpShowModal({ title: "Export EXR", resize: "both", size: { width: 520, height: 640 } });
 +  if (res !== "export") return null;
    saveName();
 +  state.disc.skirtDeg = clampNum(skirtNum.value, 0, 85, state.disc.skirtDeg);
@@ -669,7 +710,7 @@
  }
  
  function setExportDialogMenuState(shown) {
-@@ -1435,18 +1529,29 @@
+@@ -1435,18 +1535,29 @@
    const existingOut = await getEntryOrNull(skyboxFolder, "out");
    const existingDate = existingOut ? await getEntryOrNull(existingOut, plan.dateFolder) : null;
    const docSettings = await readDocSettings(srcDoc);
@@ -707,7 +748,7 @@
      copy: { on: false, path: "", ...(docSettings.exportCopyTo || {}) }
    };
  
-@@ -1456,12 +1561,13 @@
+@@ -1456,12 +1567,13 @@
        log("export cancelled");
        return;
      }
@@ -724,7 +765,7 @@
        // { on, path }: after saving, also copy the EXR into this folder
        exportCopyTo: cfg.copy && cfg.copy.path ? { on: !!cfg.copy.on, path: cfg.copy.path } : undefined
      };
-@@ -1474,7 +1580,7 @@
+@@ -1474,7 +1586,7 @@
      if (keys.some((k) => JSON.stringify(changes[k]) !== JSON.stringify(docSettings[k]))) await updateDocSettings(srcDoc, changes);
    }
    const format = cfg.format;
