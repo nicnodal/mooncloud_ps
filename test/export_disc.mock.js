@@ -64,8 +64,10 @@ function run(depth, W, H, half, settings, btnId = "skyDomeBtn", docName = "INTER
 (async () => {
   const { ctx, logs, written } = run(32, 1440, 720, false, { centre: "zenith", skirtDeg: 5, yawDeg: 10 });
   console.log("defaults:", JSON.stringify(await ctx.MooncloudSkyDome.discDefaults()), "note:", await ctx.MooncloudSkyDome.sourceNote(ctx.require("photoshop").app.activeDocument));
-  const doc = await ctx.MooncloudSkyDome.renderDiscForExport(ctx.require("photoshop").app.activeDocument, { size: 2048, centre: "nadir", skirtDeg: 20, yawDeg: 5 }, { isCancelled: false, reportProgress() {} });
+  const doc = await ctx.MooncloudSkyDome.renderDiscForExport(ctx.require("photoshop").app.activeDocument, { size: 2048, centre: "zenith", corners: "black", skirtDeg: 0, yawDeg: 5 }, { isCancelled: false, reportProgress() {} });
   const puts = written.puts;
   console.log(`doc ${doc.width}x${doc.height} depth ${doc.depth}, ${puts.length} puts, ${puts[0].imageData.components}ch`);
   logs.forEach((l) => console.log("   " + l));
+  const b = puts[0].imageData.buf; // row 0, pixel 0 is a corner
+  console.log("corner pixel", b[0], b[1], b[2], "top-centre", b[1024 * 3], b[1024 * 3 + 1]);
 })();

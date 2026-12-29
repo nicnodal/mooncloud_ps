@@ -11,7 +11,7 @@
   const { app, imaging, core, action, constants } = require("photoshop");
   const SL = globalThis.SkyLayout;
 
-  const SKYDOME_BUILD = "2026-12-29 skydome-v2.7 disc EXR export, options in dialog";
+  const SKYDOME_BUILD = "2026-12-29 skydome-v2.8 disc EXR export + corners";
   const SETTINGS_KEY = "mooncloud.skyDome.v1";
   const DEFAULTS = { layout: "frame", size: 4096, yawDeg: 0, bandDeg: 10, minSamples: 3, skirtDeg: 0, corners: "extend", centre: "zenith" };
   const SIZES = [2048, 4096, 8192];
@@ -665,7 +665,7 @@
   // saves as EXR and closes.
   async function discDefaults() {
     const s = await loadSettings();
-    return { size: SIZES.includes(s.size) ? s.size : 4096, centre: s.centre === "nadir" ? "nadir" : "zenith", skirtDeg: s.skirtDeg, yawDeg: s.yawDeg };
+    return { size: SIZES.includes(s.size) ? s.size : 4096, centre: s.centre === "nadir" ? "nadir" : "zenith", corners: s.corners === "black" ? "black" : "extend", skirtDeg: s.skirtDeg, yawDeg: s.yawDeg };
   }
   async function sourceNote(doc) {
     return describeSource(doc).note;
@@ -679,11 +679,13 @@
     const skirtDeg = Math.min(85, Math.max(0, Number(disc.skirtDeg) || 0)), yawDeg = Number(disc.yawDeg) || 0;
     if (centre === "nadir" && src.elBottom > -1) throw new Error(`a nadir disc needs a full equirect; this one only goes down to ${fmtDeg(src.elBottom)}`);
     const report = (value, phase) => executionContext.reportProgress({ value, commandName: `Exporting disc EXR: ${phase}` });
-    log(`export disc: ${src.width}x${src.rows} (el ${src.elTop}..${src.elBottom.toFixed(1)}) -> ${size}x${size}, ${centre} centre, skirt ${skirtDeg}, yaw ${yawDeg}`);
+    log(`export disc: ${src.width}x${src.rows} (el ${src.elTop}..${src.elBottom.toFixed(1)}) -> ${size}x${size}, ${centre} centre, skirt ${skirtDeg}, yaw ${yawDeg}, corners ${disc.corners === "black" ? "black" : "extend"}`);
     const source = await readSource(srcDoc, src, executionContext, (f) => report(0.1 * f, "reading"));
     const conv = SL.createConverter(source.data, src.width, src.rows, source.components, {
       layout: "disc", size, elTop: src.elTop, elBottom: src.elBottom, centre,
-      yawDeg, skirtDeg, minSamples: s.minSamples, corners: "extend", ignoreAlpha: true
+      yawDeg, skirtDeg, minSamples: s.minSamples, ignoreAlpha: true,
+      // the EXR has no alpha, so no transparent corners: extend the edge, or black (3 channels either way)
+      corners: disc.corners === "black" ? "black" : "extend"
     });
     let profile;
     try {

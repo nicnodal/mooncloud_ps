@@ -1,15 +1,15 @@
 --- index.js.orig	2026-12-29 22:37:24.079348939 +0000
-+++ index.js	2026-12-29 22:47:58.793965387 +0000
++++ index.js	2026-12-29 22:50:11.971382508 +0000
 @@ -7,7 +7,7 @@
  const DEFAULT_PREVIEW = { resolution: "2k", color: "srgb", exposure: 0 };
  const PANEL_ID = "equirectPanel"; // must match manifest.json entrypoints[0].id
  const MC_KEY_FILENAME = "mooncloud.json";
 -const BUILD = "2026-11-15 mooncloud-review-self-hosted"; // logged at startup, to confirm which copy is loaded
-+const BUILD = "2026-12-29 mooncloud-review-self-hosted + disc export v2"; // logged at startup, to confirm which copy is loaded
++const BUILD = "2026-12-29 mooncloud-review-self-hosted + disc export v3"; // logged at startup, to confirm which copy is loaded
  
  // ---------- Mooncloud API key storage ----------
  // The webview's localStorage throws "Storage is not supported" (UXP
-@@ -1145,46 +1145,97 @@
+@@ -1145,46 +1145,99 @@
    return clean || fallback;
  }
  
@@ -91,10 +91,11 @@
 +  pick("exportFormat", state.format);
 +  pick("exportDiscSize", state.disc.size);
 +  pick("exportDiscCentre", state.disc.centre);
++  pick("exportDiscCorners", state.disc.corners === "black" ? "black" : "extend");
 +  document.getElementById("exportDiscSkirt").value = String(state.disc.skirtDeg);
 +  document.getElementById("exportDiscYaw").value = String(state.disc.yawDeg);
 +  nameInput.value = isDisc() ? state.discName : state.name;
-+  for (const groupId of ["exportFormat", "exportDiscSize", "exportDiscCentre"]) {
++  for (const groupId of ["exportFormat", "exportDiscSize", "exportDiscCentre", "exportDiscCorners"]) {
 +    for (const el of document.querySelectorAll(`#${groupId} .sdopt`)) {
 +      el.onclick = () => {
 +        const v = el.getAttribute("data-value");
@@ -123,6 +124,7 @@
 +  state.disc = {
 +    size: parseInt(picked("exportDiscSize"), 10) || 4096,
 +    centre: picked("exportDiscCentre") === "nadir" ? "nadir" : "zenith",
++    corners: picked("exportDiscCorners") === "black" ? "black" : "extend",
 +    skirtDeg: num("exportDiscSkirt", 0, 0, 85),
 +    yawDeg: num("exportDiscYaw", 0, -360, 360)
 +  };
@@ -130,17 +132,17 @@
  }
  
  function setExportDialogMenuState(shown) {
-@@ -1350,25 +1401,43 @@
+@@ -1350,25 +1403,43 @@
    const existingOut = await getEntryOrNull(skyboxFolder, "out");
    const existingDate = existingOut ? await getEntryOrNull(existingOut, plan.dateFolder) : null;
    const docSettings = await readDocSettings(srcDoc);
 -  let outName = sanitizeExportName(docSettings.exportName, plan.baseName);
 +  // Export settings live in the document's XMP: exportName / exportDiscName
 +  // (custom names only, defaults follow the file name), exportFormat
-+  // ("disc" or unset = equirect) and exportDisc { size, centre, skirtDeg,
++  // ("disc" or unset = equirect) and exportDisc { size, centre, corners, skirtDeg,
 +  // yawDeg } (first default: the Sky Dome dialog's last values).
 +  const discApi = globalThis.MooncloudSkyDome;
-+  const discDefaults = discApi ? await discApi.discDefaults() : { size: 4096, centre: "zenith", skirtDeg: 0, yawDeg: 0 };
++  const discDefaults = discApi ? await discApi.discDefaults() : { size: 4096, centre: "zenith", corners: "extend", skirtDeg: 0, yawDeg: 0 };
 +  const cfg = {
 +    name: sanitizeExportName(docSettings.exportName, plan.baseName),
 +    discName: sanitizeExportName(docSettings.exportDiscName, plan.baseName + "_skydisc"),
@@ -182,7 +184,7 @@
      const exists = !!(existingDate && (await getEntryOrNull(existingDate, outName + ".exr")));
      if (exists && !(await confirmOverwrite(`${plan.skyboxFolderPath}/out/${plan.dateFolder}/${outName}.exr`))) {
        log("export cancelled, existing file kept");
-@@ -1388,7 +1457,7 @@
+@@ -1388,7 +1459,7 @@
      const dstW = EXPORT_WIDTH, dstH = EXPORT_HEIGHT;
      const xw = areaWeights(srcW, dstW);
      const yw = areaWeights(srcH, dstH);
@@ -191,7 +193,7 @@
  
      let profile;
      try {
-@@ -1396,11 +1465,16 @@
+@@ -1396,11 +1467,16 @@
      } catch (err) {
        profile = undefined;
      }
@@ -209,7 +211,7 @@
        const rowAcc = new Float32Array(srcW * 3);
  
        for (let b0 = 0; b0 < dstH; b0 += EXPORT_BAND_ROWS) {
-@@ -1474,6 +1548,7 @@
+@@ -1474,6 +1550,7 @@
          executionContext.reportProgress({ value: b1 / dstH, commandName: "Exporting skybox EXR" });
          if ((b0 / EXPORT_BAND_ROWS) % 16 === 0) log(`export: rows ${b0}-${b1} of ${dstH}`);
        }
