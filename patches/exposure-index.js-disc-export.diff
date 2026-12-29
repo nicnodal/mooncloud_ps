@@ -1,15 +1,15 @@
 --- index.js.orig	2026-12-29 22:37:24.079348939 +0000
-+++ index.js	2026-12-29 23:04:37.900370893 +0000
++++ index.js	2026-12-29 23:15:48.782817301 +0000
 @@ -7,7 +7,7 @@
  const DEFAULT_PREVIEW = { resolution: "2k", color: "srgb", exposure: 0 };
  const PANEL_ID = "equirectPanel"; // must match manifest.json entrypoints[0].id
  const MC_KEY_FILENAME = "mooncloud.json";
 -const BUILD = "2026-11-15 mooncloud-review-self-hosted"; // logged at startup, to confirm which copy is loaded
-+const BUILD = "2026-12-29 mooncloud-review-self-hosted + disc export v4"; // logged at startup, to confirm which copy is loaded
++const BUILD = "2026-12-29 mooncloud-review-self-hosted + disc export v5 copy-to"; // logged at startup, to confirm which copy is loaded
  
  // ---------- Mooncloud API key storage ----------
  // The webview's localStorage throws "Storage is not supported" (UXP
-@@ -1145,46 +1145,101 @@
+@@ -1145,46 +1145,131 @@
    return clean || fallback;
  }
  
@@ -68,6 +68,10 @@
 +  const noteEl = document.getElementById("exportNote");
 +  const discOpts = document.getElementById("exportDiscOpts");
 +  const readName = () => sanitizeExportName(nameInput.value, defaultName());
++  const copyCheck = document.getElementById("exportCopyCheck");
++  const copyPathEl = document.getElementById("exportCopyPath");
++  const copyExists = document.getElementById("exportCopyExists");
++  state.copy = { on: !!(init.copy && init.copy.on), path: (init.copy && init.copy.path) || "" };
 +  const saveName = () => { if (isDisc()) state.discName = readName(); else state.name = readName(); };
 +
    const refresh = async () => {
@@ -87,6 +91,31 @@
 +        (plan.srcWidth === EXPORT_WIDTH ? "No resampling." : `Area-average downscale from ${plan.srcWidth}x${plan.srcHeight}.`);
 +    }
      warn.hidden = !(existingDateFolder && (await getEntryOrNull(existingDateFolder, name + ".exr")));
++    state.copy.on = !!copyCheck.checked && !!state.copy.path;
++    copyPathEl.textContent = state.copy.path ? `${state.copy.path}/${name}.exr` : "no folder chosen";
++    let there = false;
++    if (state.copy.on) {
++      try {
++        there = !!(await getEntryOrNull(await fs.getEntryWithUrl(toFileUrl(state.copy.path)), name + ".exr"));
++      } catch (err) {
++        copyPathEl.textContent += "  (folder not found on this machine)";
++      }
++    }
++    copyExists.hidden = !there;
++  };
++  copyCheck.checked = state.copy.on && !!state.copy.path;
++  copyCheck.onchange = () => refresh(); // sp-checkbox; its state is read again on Export anyway
++  document.getElementById("exportCopyPick").onclick = async () => {
++    try {
++      const folder = await fs.getFolder();
++      if (folder) {
++        state.copy = { on: true, path: folder.nativePath.replace(/\\/g, "/").replace(/\/$/, "") };
++        copyCheck.checked = true;
++      }
++    } catch (err) {
++      log("copy to: folder picker failed: " + describeError(err), true);
++    }
++    refresh();
    };
 -  nameInput.value = initialName;
 +
@@ -123,6 +152,7 @@
    if (result !== "export") return null;
 -  return { name: sanitizeExportName(nameInput.value, plan.baseName), hide: !!hideBox.checked };
 +  saveName();
++  state.copy.on = !!copyCheck.checked && !!state.copy.path;
 +  state.disc = {
 +    size: parseInt(picked("exportDiscSize"), 10) || 4096,
 +    centre: ["nadir", "both"].includes(picked("exportDiscCentre")) ? picked("exportDiscCentre") : "zenith",
@@ -134,7 +164,7 @@
  }
  
  function setExportDialogMenuState(shown) {
-@@ -1350,25 +1405,43 @@
+@@ -1350,25 +1435,47 @@
    const existingOut = await getEntryOrNull(skyboxFolder, "out");
    const existingDate = existingOut ? await getEntryOrNull(existingOut, plan.dateFolder) : null;
    const docSettings = await readDocSettings(srcDoc);
@@ -142,14 +172,16 @@
 +  // Export settings live in the document's XMP: exportName / exportDiscName
 +  // (custom names only, defaults follow the file name), exportFormat
 +  // ("disc" or unset = equirect) and exportDisc { size, centre, corners, skirtDeg,
-+  // yawDeg } (first default: the Sky Dome dialog's last values).
++  // yawDeg } (first default: the Sky Dome dialog's last values) and
++  // exportCopyTo { on, path } (a second folder the saved EXR is copied to).
 +  const discApi = globalThis.MooncloudSkyDome;
 +  const discDefaults = discApi ? await discApi.discDefaults() : { size: 4096, centre: "zenith", corners: "extend", skirtDeg: 0, yawDeg: 0 };
 +  const cfg = {
 +    name: sanitizeExportName(docSettings.exportName, plan.baseName),
 +    discName: sanitizeExportName(docSettings.exportDiscName, plan.baseName + "_skydisc"),
 +    format: discApi && docSettings.exportFormat === "disc" ? "disc" : "equirect",
-+    disc: { ...discDefaults, ...(docSettings.exportDisc || {}) }
++    disc: { ...discDefaults, ...(docSettings.exportDisc || {}) },
++    copy: { on: false, path: "", ...(docSettings.exportCopyTo || {}) }
 +  };
  
    if (docSettings.showExportDialog !== false) {
@@ -163,12 +195,14 @@
 -    // A custom name is remembered in the document; the default isn't stored,
 -    // so it keeps following the file name.
 -    const changes = { exportName: outName === plan.baseName ? undefined : outName };
-+    Object.assign(cfg, { name: choice.name, discName: choice.discName, format: choice.format, disc: choice.disc });
++    Object.assign(cfg, { name: choice.name, discName: choice.discName, format: choice.format, disc: choice.disc, copy: choice.copy });
 +    const changes = {
 +      exportName: cfg.name === plan.baseName ? undefined : cfg.name,
 +      exportDiscName: cfg.discName === plan.baseName + "_skydisc" ? undefined : cfg.discName,
 +      exportFormat: cfg.format === "disc" ? "disc" : undefined,
-+      exportDisc: cfg.format === "disc" || docSettings.exportDisc ? cfg.disc : undefined
++      exportDisc: cfg.format === "disc" || docSettings.exportDisc ? cfg.disc : undefined,
++      // { on, path }: after saving, also copy the EXR into this folder
++      exportCopyTo: cfg.copy && cfg.copy.path ? { on: !!cfg.copy.on, path: cfg.copy.path } : undefined
 +    };
      if (choice.hide) {
        changes.showExportDialog = false;
@@ -186,7 +220,7 @@
      const exists = !!(existingDate && (await getEntryOrNull(existingDate, outName + ".exr")));
      if (exists && !(await confirmOverwrite(`${plan.skyboxFolderPath}/out/${plan.dateFolder}/${outName}.exr`))) {
        log("export cancelled, existing file kept");
-@@ -1388,7 +1461,7 @@
+@@ -1388,7 +1495,7 @@
      const dstW = EXPORT_WIDTH, dstH = EXPORT_HEIGHT;
      const xw = areaWeights(srcW, dstW);
      const yw = areaWeights(srcH, dstH);
@@ -195,7 +229,7 @@
  
      let profile;
      try {
-@@ -1396,11 +1469,16 @@
+@@ -1396,11 +1503,16 @@
      } catch (err) {
        profile = undefined;
      }
@@ -213,7 +247,7 @@
        const rowAcc = new Float32Array(srcW * 3);
  
        for (let b0 = 0; b0 < dstH; b0 += EXPORT_BAND_ROWS) {
-@@ -1474,6 +1552,7 @@
+@@ -1474,6 +1586,7 @@
          executionContext.reportProgress({ value: b1 / dstH, commandName: "Exporting skybox EXR" });
          if ((b0 / EXPORT_BAND_ROWS) % 16 === 0) log(`export: rows ${b0}-${b1} of ${dstH}`);
        }
@@ -221,3 +255,25 @@
  
        // Flatten so the EXR has no alpha channel.
        step = "flattening";
+@@ -1513,6 +1626,21 @@
+     }
+   }, { commandName: "Export skybox EXR" });
+ 
++  // Copy to: a second location. The export above is already saved, so a
++  // failure here (folder missing on this machine, no access...) only skips the copy.
++  if (cfg.copy && cfg.copy.on && cfg.copy.path) {
++    const target = `${cfg.copy.path}/${plan.exrName}`;
++    try {
++      const copyFolder = await fs.getEntryWithUrl(toFileUrl(cfg.copy.path));
++      await exrFile.copyTo(copyFolder, { overwrite: true });
++      log(`EXR copied to ${target}`);
++      showToast(`Exported ${plan.exrName} to out/${plan.dateFolder} and copied to ${cfg.copy.path}`, dateFolder.nativePath);
++    } catch (err) {
++      log(`ERROR copy to ${target} failed (the export itself is saved): ${describeError(err)}`, true);
++      showToast(`Exported ${plan.exrName} to out/${plan.dateFolder}, but the copy to ${cfg.copy.path} FAILED: ${describeError(err)}`, dateFolder.nativePath);
++    }
++    return;
++  }
+   showToast(`Exported ${plan.exrName} to out/${plan.dateFolder}`, dateFolder.nativePath);
+ }
+ 

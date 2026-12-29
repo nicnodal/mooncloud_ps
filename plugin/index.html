@@ -244,6 +244,24 @@
       margin-top: 6px;
     }
 
+    #exportCopyPath {
+      font-family: Consolas, ui-monospace, monospace;
+      font-size: 10px;
+      color: #c9cdd0;
+      margin-top: 4px;
+      word-break: break-all;
+    }
+
+    #exportCopyExists {
+      font-size: 11px;
+      color: #ff8a3d;
+      margin-top: 4px;
+    }
+
+    #exportCopyExists[hidden] {
+      display: none;
+    }
+
     #exportNote {
       font-size: 11px;
       color: #8b949a;
@@ -444,6 +462,12 @@
       <div class="sdfield" style="margin-top: 6px"><span class="sdflabel">Skirt</span><sp-textfield id="exportDiscSkirt" type="number"></sp-textfield><span class="sdhint">deg</span></div>
       <div class="sdfield"><span class="sdflabel">Yaw</span><sp-textfield id="exportDiscYaw" type="number"></sp-textfield><span class="sdhint">deg</span></div>
     </div>
+    <div class="elabel">COPY TO <span class="tlink" id="exportCopyPick">choose folder</span></div>
+    <div class="sdrow">
+      <sp-checkbox id="exportCopyCheck">Also copy the EXR to</sp-checkbox>
+    </div>
+    <div id="exportCopyPath"></div>
+    <div id="exportCopyExists" hidden>Exists there, will be overwritten.</div>
     <div id="exportNote"></div>
     <div id="exportSteps" hidden></div>
     <div class="efoot">
