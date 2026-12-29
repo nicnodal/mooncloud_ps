@@ -1,0 +1,735 @@
+--- a/plugin/index.html
++++ b/plugin/index.html
+@@ -200,17 +200,6 @@
+       width: 18px;
+     }
+ 
+-    #exportPath {
+-      font-family: Consolas, ui-monospace, monospace;
+-      font-size: 11px;
+-      color: #e7e9ea;
+-      background: #0a0c0e;
+-      border: 1px solid #262c31;
+-      border-radius: 4px;
+-      padding: 7px 8px;
+-      word-break: break-all;
+-      user-select: text;
+-    }
+ 
+     .ename {
+       display: flex;
+@@ -243,13 +232,6 @@
+       margin-top: 6px;
+     }
+ 
+-    #exportCopyPath {
+-      font-family: Consolas, ui-monospace, monospace;
+-      font-size: 10px;
+-      color: #c9cdd0;
+-      margin-top: 4px;
+-      word-break: break-all;
+-    }
+ 
+     #exportCopyExists {
+       font-size: 11px;
+@@ -278,7 +260,8 @@
+     .efoot {
+       display: flex;
+       align-items: center;
+-      margin-top: 16px;
++      border-top: 1px solid #262c31;
++      padding-top: 10px;
+     }
+ 
+     .efoot sp-checkbox {
+@@ -385,6 +368,189 @@
+     #sdDiscOpts[hidden] {
+       display: none;
+     }
++
++    /* Export EXR dialog (option A layout, 2026-12-29) */
++    .esec {
++      border-top: 1px solid #262c31;
++      padding: 10px 0;
++    }
++
++    .xlabel {
++      font-size: 11px;
++      color: #8b949a;
++      margin-bottom: 6px;
++    }
++
++    .xrow {
++      display: flex;
++      align-items: center;
++    }
++
++    #exportPath,
++    #exportCopyPath {
++      flex: 1;
++      font-family: Consolas, ui-monospace, monospace;
++      font-size: 10px;
++      color: #8b949a;
++      white-space: nowrap;
++      overflow: hidden;
++      text-overflow: ellipsis;
++      line-height: 16px;
++      margin: 0 6px 0 0;
++    }
++
++    #exportOpenOut,
++    #exportNameReset {
++      font-size: 11px;
++      margin-left: 6px;
++    }
++
++    #exportCopyPath {
++      color: #c9cdd0;
++      margin-left: 8px;
++    }
++
++    #exportCopyPath.off {
++      color: #5f676e;
++    }
++
++    .xpill {
++      font-size: 10px;
++      color: #8b949a;
++      border: 1px solid #262c31;
++      border-radius: 8px;
++      padding: 1px 6px;
++      margin-left: 6px;
++    }
++
++    .xpill[hidden],
++    .xwarn[hidden],
++    #exportEquiOpts[hidden],
++    #exportDiscOpts[hidden] {
++      display: none;
++    }
++
++    .xwarn {
++      font-size: 10px;
++      color: #ffb066;
++      margin-right: 6px;
++    }
++
++    .xseg {
++      display: flex;
++      flex: 1;
++    }
++
++    .xseg .sdopt {
++      flex: 1;
++      text-align: center;
++      margin-right: 3px;
++      padding: 5px 2px;
++    }
++
++    .xfmt {
++      font-family: sans-serif;
++      font-size: 11px;
++      letter-spacing: 0;
++    }
++
++    .xbody {
++      display: flex;
++      margin-top: 10px;
++    }
++
++    .xprevcol {
++      width: 156px;
++      margin-right: 12px;
++    }
++
++    #exportPreview {
++      width: 156px;
++      height: 100px;
++      background: #0a0c0e;
++      border-radius: 4px;
++      display: flex;
++      align-items: center;
++      justify-content: center;
++    }
++
++    #exportDims {
++      font-family: Consolas, ui-monospace, monospace;
++      font-size: 10px;
++      color: #c9cdd0;
++      text-align: center;
++      margin-top: 5px;
++    }
++
++    .xopts {
++      flex: 1;
++    }
++
++    .xinfo {
++      display: flex;
++      justify-content: space-between;
++      font-size: 11px;
++      color: #8b949a;
++      margin-bottom: 6px;
++    }
++
++    .xinfo span:last-child {
++      color: #e7e9ea;
++    }
++
++    .xfield {
++      display: flex;
++      align-items: center;
++      margin-bottom: 6px;
++    }
++
++    .xflabel {
++      width: 52px;
++      font-size: 11px;
++      color: #8b949a;
++    }
++
++    .xrange {
++      flex: 1;
++      margin-right: 6px;
++    }
++
++    .xnum {
++      width: 56px;
++    }
++
++    .pvcell {
++      position: relative;
++      overflow: hidden;
++    }
++
++    .pvdisc,
++    .pvhor {
++      position: absolute;
++      border-radius: 50%;
++    }
++
++    .pvhor {
++      border: 1px dashed #f0b37a;
++    }
++
++    .pvyaw {
++      position: absolute;
++      width: 5px;
++      height: 5px;
++      border-radius: 3px;
++      background: #ff8a3d;
++    }
++
++    .efoot #exportSavedIn {
++      flex: 1;
++      font-size: 10px;
++      color: #8b949a;
++    }
++
++    .efoot #exportHideCheck {
++      flex: none;
++    }
+   </style>
+ </head>
+ 
+@@ -432,45 +598,66 @@
+       <sp-button id="exportCancelBtn" variant="secondary" quiet>Cancel</sp-button>
+       <sp-button id="exportOkBtn" variant="cta">Export</sp-button>
+     </div>
+-    <div class="elabel">NAME <span class="tlink" id="exportNameReset" hidden>reset</span></div>
+-    <div class="ename"><sp-textfield id="exportNameInput" placeholder="file name"></sp-textfield><span class="eext" id="exportExt">.exr</span></div>
+-    <div id="exportPath"></div>
+-    <div id="exportOverwrite" hidden>Exists, will be overwritten.</div>
+-    <div class="elabel">FORMAT</div>
+-    <div class="sdrow" id="exportFormat">
+-      <div class="sdopt" data-value="equirect">EQUIRECT 8192x4096</div>
+-      <div class="sdopt" data-value="disc">STEREOGRAPHIC DISC</div>
+-    </div>
+-    <div id="exportDiscOpts">
+-      <div class="sdrow" style="margin-top: 8px">
+-        <div class="sdrow" id="exportDiscSize">
+-          <div class="sdopt" data-value="2048">2048</div>
+-          <div class="sdopt" data-value="4096">4096</div>
+-          <div class="sdopt" data-value="8192">8192</div>
+-        </div>
+-        <div class="sdrow" id="exportDiscCentre" style="margin-left: 8px">
+-          <div class="sdopt" data-value="zenith">ZENITH</div>
+-          <div class="sdopt" data-value="nadir">NADIR</div>
+-          <div class="sdopt" data-value="both" title="Zenith and nadir discs side by side: 2:1, e.g. 8192x4096 at 4096">BOTH</div>
++    <div class="esec">
++      <div class="xlabel">Name</div>
++      <div class="ename"><sp-textfield id="exportNameInput" placeholder="file name"></sp-textfield><span class="eext">.exr</span><span class="xpill" id="exportNameAuto" title="Follows the format and size until you type">Auto</span><span class="tlink" id="exportNameReset" hidden>Reset</span></div>
++      <div class="xrow" style="margin-top: 6px">
++        <span id="exportPath"></span>
++        <span class="xwarn" id="exportOverwrite" hidden>Overwrites</span>
++        <span class="tlink" id="exportOpenOut" title="Open the output folder">Open</span>
++      </div>
++    </div>
++    <div class="esec">
++      <div class="xlabel">Format</div>
++      <div class="xseg" id="exportFormat">
++        <div class="sdopt xfmt" data-value="equirect">Equirectangular</div>
++        <div class="sdopt xfmt" data-value="zenith">Disc - Zenith</div>
++        <div class="sdopt xfmt" data-value="nadir">Disc - Nadir</div>
++        <div class="sdopt xfmt" data-value="both" title="Zenith and nadir discs side by side, 2:1">Disc - Pair</div>
++      </div>
++      <div class="xbody">
++        <div class="xprevcol">
++          <div id="exportPreview"></div>
++          <div id="exportDims"></div>
+         </div>
+-        <div class="sdrow" id="exportDiscCorners" style="margin-left: 8px" title="Corners outside the disc: extend the edge colour, or black">
+-          <div class="sdopt" data-value="extend">EXTEND</div>
+-          <div class="sdopt" data-value="black">BLACK</div>
++        <div class="xopts">
++          <div id="exportEquiOpts">
++            <div class="xinfo"><span>Size</span><span>8192 x 4096</span></div>
++            <div class="xinfo"><span>Source</span><span id="exportSrcSize"></span></div>
++            <div class="xinfo"><span>Resample</span><span id="exportResample"></span></div>
++          </div>
++          <div id="exportDiscOpts">
++            <div class="xfield"><span class="xflabel">Size</span>
++              <div class="xseg" id="exportDiscSize">
++                <div class="sdopt" data-value="2048">2048</div>
++                <div class="sdopt" data-value="4096">4096</div>
++                <div class="sdopt" data-value="8192">8192</div>
++              </div>
++            </div>
++            <div class="xfield" title="Corners outside the disc: extend the edge colour, or black"><span class="xflabel">Corners</span>
++              <div class="xseg" id="exportDiscCorners">
++                <div class="sdopt" data-value="extend">Extend</div>
++                <div class="sdopt" data-value="black">Black</div>
++              </div>
++            </div>
++            <div class="xfield" title="How far below the horizon the disc reaches"><span class="xflabel">Skirt</span><input type="range" class="xrange" id="exportDiscSkirtRange" min="0" max="85" step="1"><sp-textfield class="xnum" id="exportDiscSkirt" type="number"></sp-textfield></div>
++            <div class="xfield" title="Turns the disc around its centre"><span class="xflabel">Yaw</span><input type="range" class="xrange" id="exportDiscYawRange" min="-180" max="180" step="1"><sp-textfield class="xnum" id="exportDiscYaw" type="number"></sp-textfield></div>
++            <div class="xwarn" id="exportDiscWarn" hidden></div>
++          </div>
+         </div>
+       </div>
+-      <div class="sdfield" style="margin-top: 6px"><span class="sdflabel">Skirt</span><sp-textfield id="exportDiscSkirt" type="number"></sp-textfield><span class="sdhint">deg</span></div>
+-      <div class="sdfield"><span class="sdflabel">Yaw</span><sp-textfield id="exportDiscYaw" type="number"></sp-textfield><span class="sdhint">deg</span></div>
+     </div>
+-    <div class="elabel">COPY TO <span class="tlink" id="exportCopyPick">choose folder</span></div>
+-    <div class="sdrow">
+-      <sp-checkbox id="exportCopyCheck">Also copy the EXR to</sp-checkbox>
+-    </div>
+-    <div id="exportCopyPath"></div>
+-    <div id="exportCopyExists" hidden>Exists there, will be overwritten.</div>
+-    <div id="exportNote"></div>
+-    <div id="exportSteps" hidden></div>
++    <div class="esec">
++      <div class="xrow">
++        <sp-checkbox id="exportCopyCheck">Copy to</sp-checkbox>
++        <span id="exportCopyPath"></span>
++        <span class="xwarn" id="exportCopyExists" hidden>Overwrites</span>
++        <sp-button id="exportCopyPick" variant="secondary" quiet>Change...</sp-button>
++      </div>
++    </div>
+     <div class="efoot">
+-      <sp-checkbox id="exportHideCheck">Don't show again for this document</sp-checkbox>
++      <span id="exportSavedIn"></span>
++      <sp-checkbox id="exportHideCheck">Skip dialog next time</sp-checkbox>
+     </div>
+   </dialog>
+   <dialog id="skyDomeDialog">
+--- a/plugin/index.js
++++ b/plugin/index.js
+@@ -7,7 +7,7 @@
+ const DEFAULT_PREVIEW = { resolution: "2k", color: "srgb", exposure: 0 };
+ const PANEL_ID = "equirectPanel"; // must match manifest.json entrypoints[0].id
+ const MC_KEY_FILENAME = "mooncloud.json";
+-const BUILD = "2026-12-29 mooncloud-review-self-hosted + disc export v5 copy-to"; // logged at startup, to confirm which copy is loaded
++const BUILD = "2026-12-29 mooncloud-review-self-hosted + export dialog v6 (option A)"; // logged at startup, to confirm which copy is loaded
+ 
+ // ---------- Mooncloud API key storage ----------
+ // The webview's localStorage throws "Storage is not supported" (UXP
+@@ -1011,7 +1011,7 @@
+ 
+ // ---------- per-document settings (saved in the document's XMP) ----------
+ // Stored as one JSON string under a custom XMP property, so they travel
+-// with the PSB: { exportName, halfEquirect, fog: {...}, preview: {...}, showExportDialog,
++// with the PSB: { exportNames, halfEquirect, fog: {...}, preview: {...}, showExportDialog,
+ // walk: {...} }. walk (the viewer's Walk mode setup) is only written when the
+ // user clicks Save to PSD in the Walk panel.
+ // Changing them marks the document modified; they persist when it's saved.
+@@ -1128,7 +1128,7 @@
+   previewSettings = { ...DEFAULT_PREVIEW, ...(settings.preview || {}) };
+   setExportDialogMenuState(settings.showExportDialog !== false);
+   sendToWebview({ type: "apply-doc-settings", halfEquirect, fog: settings.fog || null, preview: previewSettings, walk: settings.walk || null, docTitle: doc.title });
+-  log(`settings for "${doc.title}": half ${halfEquirect ? "on" : "off"}, fog ${settings.fog && settings.fog.enabled ? "on" : "off"}, preview ${previewSettings.resolution} ${previewSettings.color} ${previewSettings.exposure} EV${settings.exportName ? `, export name "${settings.exportName}"` : ""}${settings.walk ? ", walk settings saved" : ""}`);
++  log(`settings for "${doc.title}": half ${halfEquirect ? "on" : "off"}, fog ${settings.fog && settings.fog.enabled ? "on" : "off"}, preview ${previewSettings.resolution} ${previewSettings.color} ${previewSettings.exposure} EV${settings.exportNames ? `, export names ${JSON.stringify(settings.exportNames)}` : ""}${settings.walk ? ", walk settings saved" : ""}`);
+ }
+ 
+ async function getEntryOrNull(parent, name) {
+@@ -1145,79 +1145,194 @@
+   return clean || fallback;
+ }
+ 
+-// Export dialog: output name, format (equirect, or a stereographic disc made
+-// like DOME > CONVERT's Disc, see skydome.js) and the disc's settings.
+-// Returns { name, discName, format, disc, hide } to go ahead, or null.
+-// Everything is remembered in the document (see exportSkyboxExr); "Don't
+-// show again" is undone from the panel menu (Show Export Dialog).
++// Export dialog (option A, 2026-12-29): one Format row (Equirectangular,
++// Disc - Zenith, Disc - Nadir, Disc - Pair), labelled disc options with a
++// schematic preview, a per-format name, Copy to on one row.
++// The disc is made like DOME > CONVERT's Disc (see skydome.js); Pair is
++// centre "both" (zenith | nadir side by side).
++// Returns { format, disc, names, copy, hide } to go ahead, or null.
++// Everything is remembered in the document (see exportSkyboxExr); "Skip
++// dialog next time" is undone from the panel menu (Show Export Dialog).
++const EXPORT_FORMATS = ["equirect", "zenith", "nadir", "both"];
++function exportFormatKey(format, centre) {
++  return format === "disc" ? (centre === "nadir" || centre === "both" ? centre : "zenith") : "equirect";
++}
++function exportAutoName(baseName, key, size) {
++  if (key === "zenith") return `${baseName}_skydisc${size}`;
++  if (key === "nadir") return `${baseName}_nadirdisc${size}`;
++  if (key === "both") return `${baseName}_fulldisc${size}`;
++  return baseName;
++}
++function exportNameFor(cfg, baseName) {
++  const key = exportFormatKey(cfg.format, cfg.disc.centre);
++  const custom = cfg.names && cfg.names[key];
++  return custom || exportAutoName(baseName, key, cfg.disc.size);
++}
++function shortPath(p, keep) {
++  const parts = String(p || "").split("/").filter(Boolean);
++  return parts.length > keep ? ".../" + parts.slice(-keep).join("/") : String(p || "");
++}
++
+ async function showExportDialog(plan, srcDoc, existingDateFolder, init) {
+   const dlg = document.getElementById("exportDialog");
+   const discApi = globalThis.MooncloudSkyDome;
+-  const state = { ...init, disc: { ...init.disc } };
+-  if (!discApi) state.format = "equirect";
+-  if (!dlg || typeof dlg.uxpShowModal !== "function") return { ...state, hide: false };
+-
++  const state = {
++    key: exportFormatKey(init.format, init.disc.centre),
++    disc: { ...init.disc },
++    names: { ...(init.names || {}) },
++    copy: { on: !!(init.copy && init.copy.on), path: (init.copy && init.copy.path) || "" }
++  };
++  if (!discApi) state.key = "equirect";
++  if (!dlg || typeof dlg.uxpShowModal !== "function") {
++    return { format: state.key === "equirect" ? "equirect" : "disc", disc: { ...state.disc, centre: state.key === "equirect" ? state.disc.centre : state.key }, names: state.names, copy: state.copy, hide: false };
++  }
++  const $ = (id) => document.getElementById(id);
+   const pick = (groupId, value) => {
+     for (const el of document.querySelectorAll(`#${groupId} .sdopt`)) {
+       if (el.getAttribute("data-value") === String(value)) el.classList.add("on");
+       else el.classList.remove("on");
+     }
+   };
+-  const picked = (groupId) => {
+-    const on = document.querySelector(`#${groupId} .sdopt.on`);
+-    return on ? on.getAttribute("data-value") : null;
++  const isDisc = () => state.key !== "equirect";
++  const autoName = () => exportAutoName(plan.baseName, state.key, state.disc.size);
++  const srcNote = discApi ? await discApi.sourceNote(srcDoc) : "";
++  const halfSource = /half/.test(srcNote || "");
++
++  const nameInput = $("exportNameInput");
++  const skirtRange = $("exportDiscSkirtRange"), skirtNum = $("exportDiscSkirt");
++  const yawRange = $("exportDiscYawRange"), yawNum = $("exportDiscYaw");
++  const copyCheck = $("exportCopyCheck");
++  const readName = () => sanitizeExportName(nameInput.value, autoName());
++  // A name equal to the automatic one is not stored, so it keeps following size changes.
++  const saveName = () => {
++    const n = readName();
++    if (n === autoName()) delete state.names[state.key];
++    else state.names[state.key] = n;
+   };
+-  const num = (id, fallback, lo, hi) => {
+-    const v = parseFloat(document.getElementById(id).value);
+-    return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
++  const showName = () => { nameInput.value = state.names[state.key] || autoName(); };
++  const clampNum = (v, lo, hi, fallback) => { const n = parseFloat(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : fallback; };
++
++  const drawPreview = () => {
++    const box = $("exportPreview");
++    const d = state.disc;
++    if (!isDisc()) {
++      box.innerHTML = '<div style="width: 140px; height: 70px">' +
++        '<div style="height: 35px; background: #3d78c4"></div><div style="height: 1px; background: #f0b37a"></div>' +
++        '<div style="height: 34px; background: #3a2f28"></div></div>';
++      return;
++    }
++    const centres = state.key === "both" ? ["zenith", "nadir"] : [state.key];
++    const sz = centres.length === 2 ? 72 : 92;
++    // horizon radius as a fraction of the disc radius (stereographic: tan of half the zenith angle)
++    const t = (deg) => Math.tan((deg * Math.PI / 180) / 2);
++    const hFrac = t(90) / t(90 + d.skirtDeg);
++    const yaw = (d.yawDeg || 0) * Math.PI / 180;
++    box.innerHTML = centres.map((c) => {
++      const sky = c === "zenith";
++      const discCol = sky ? "#3d78c4" : "#3a2f28", outer = sky ? "#3a2f28" : "#3d78c4";
++      const corner = d.corners === "black" ? "#000" : outer;
++      const hr = Math.round(sz / 2 * hFrac);
++      const yx = Math.round(sz / 2 + Math.sin(yaw) * (sz / 2 - 6) - 2.5);
++      const yy = Math.round(sz / 2 - Math.cos(yaw) * (sz / 2 - 6) - 2.5);
++      return `<div class="pvcell" style="width: ${sz}px; height: ${sz}px; background: ${corner}; margin: 0 2px">` +
++        `<div class="pvdisc" style="left: 0; top: 0; width: ${sz}px; height: ${sz}px; background: ${outer}"></div>` +
++        `<div class="pvdisc" style="left: ${sz / 2 - hr}px; top: ${sz / 2 - hr}px; width: ${2 * hr}px; height: ${2 * hr}px; background: ${discCol}"></div>` +
++        `<div class="pvhor" style="left: ${sz / 2 - hr}px; top: ${sz / 2 - hr}px; width: ${2 * hr - 2}px; height: ${2 * hr - 2}px"></div>` +
++        `<div class="pvyaw" style="left: ${yx}px; top: ${yy}px"></div></div>`;
++    }).join("");
+   };
+-  const isDisc = () => state.format === "disc";
+-  const defaultName = () => (isDisc() ? plan.baseName + "_skydisc" : plan.baseName);
+-  const srcNote = discApi ? await discApi.sourceNote(srcDoc) : null;
+-
+-  const nameInput = document.getElementById("exportNameInput");
+-  const pathEl = document.getElementById("exportPath");
+-  const warn = document.getElementById("exportOverwrite");
+-  const resetLink = document.getElementById("exportNameReset");
+-  const noteEl = document.getElementById("exportNote");
+-  const discOpts = document.getElementById("exportDiscOpts");
+-  const readName = () => sanitizeExportName(nameInput.value, defaultName());
+-  const copyCheck = document.getElementById("exportCopyCheck");
+-  const copyPathEl = document.getElementById("exportCopyPath");
+-  const copyExists = document.getElementById("exportCopyExists");
+-  state.copy = { on: !!(init.copy && init.copy.on), path: (init.copy && init.copy.path) || "" };
+-  const saveName = () => { if (isDisc()) state.discName = readName(); else state.name = readName(); };
+ 
+   const refresh = async () => {
+     const name = readName();
+-    pathEl.textContent = `${plan.skyboxFolderPath}/out/${plan.dateFolder}/${name}.exr`;
+-    resetLink.hidden = name === defaultName();
+-    discOpts.hidden = !isDisc();
+-    if (isDisc()) {
+-      const centre = picked("exportDiscCentre");
+-      const size = parseInt(picked("exportDiscSize"), 10) || 4096;
+-      noteEl.textContent = `${centre === "both" ? 2 * size : size}x${size} from ${srcNote}` +
+-        (centre !== "zenith" && /half/.test(srcNote) ? `. ${centre === "both" ? "Both" : "Nadir"} needs a full equirect.` : "");
+-    } else {
+-      noteEl.textContent = (plan.croppedRows > 0 ? `Bottom ${plan.croppedRows} rows cropped. ` : "") +
+-        (plan.srcWidth === EXPORT_WIDTH ? "No resampling." : `Area-average downscale from ${plan.srcWidth}x${plan.srcHeight}.`);
+-    }
+-    warn.hidden = !(existingDateFolder && (await getEntryOrNull(existingDateFolder, name + ".exr")));
++    const full = `${plan.skyboxFolderPath}/out/${plan.dateFolder}/${name}.exr`;
++    $("exportPath").textContent = shortPath(`${plan.skyboxFolderPath}/out/${plan.dateFolder}`, 3) + `/${name}.exr`;
++    $("exportPath").title = full;
++    const auto = !state.names[state.key] && name === autoName();
++    $("exportNameAuto").hidden = !auto;
++    $("exportNameReset").hidden = auto;
++    $("exportEquiOpts").hidden = isDisc();
++    $("exportDiscOpts").hidden = !isDisc();
++    const size = state.disc.size;
++    $("exportDims").textContent = (isDisc() ? `${state.key === "both" ? 2 * size : size} x ${size}` : `${EXPORT_WIDTH} x ${EXPORT_HEIGHT}`) + "  32-bit RGB";
++    $("exportSrcSize").textContent = `${plan.srcWidth} x ${plan.srcHeight + plan.croppedRows}` + (plan.croppedRows > 0 ? ` (bottom ${plan.croppedRows} rows cropped)` : "");
++    $("exportResample").textContent = plan.srcWidth === EXPORT_WIDTH ? "None" : "Area average";
++    const warn = $("exportDiscWarn");
++    warn.hidden = !(isDisc() && state.key !== "zenith" && halfSource);
++    warn.textContent = `${state.key === "both" ? "Pair" : "Nadir"} needs a full equirect (this is ${srcNote}).`;
++    drawPreview();
++    $("exportOverwrite").hidden = !(existingDateFolder && (await getEntryOrNull(existingDateFolder, name + ".exr")));
+     state.copy.on = !!copyCheck.checked && !!state.copy.path;
+-    copyPathEl.textContent = state.copy.path ? `${state.copy.path}/${name}.exr` : "no folder chosen";
++    const copyEl = $("exportCopyPath");
++    copyEl.textContent = state.copy.path ? shortPath(state.copy.path, 2) + "/" : "no folder chosen";
++    copyEl.title = state.copy.path ? `${state.copy.path}/${name}.exr` : "";
++    if (state.copy.on) copyEl.classList.remove("off"); else copyEl.classList.add("off");
+     let there = false;
+     if (state.copy.on) {
+       try {
+         there = !!(await getEntryOrNull(await fs.getEntryWithUrl(toFileUrl(state.copy.path)), name + ".exr"));
+       } catch (err) {
+-        copyPathEl.textContent += "  (folder not found on this machine)";
++        copyEl.textContent += "  (not found on this machine)";
+       }
+     }
+-    copyExists.hidden = !there;
++    $("exportCopyExists").hidden = !there;
++  };
++
++  // groups
++  pick("exportFormat", state.key);
++  pick("exportDiscSize", state.disc.size);
++  pick("exportDiscCorners", state.disc.corners === "black" ? "black" : "extend");
++  for (const el of document.querySelectorAll("#exportFormat .sdopt")) {
++    el.onclick = () => {
++      const v = el.getAttribute("data-value");
++      if (!discApi && v !== "equirect") return;
++      saveName();
++      state.key = EXPORT_FORMATS.includes(v) ? v : "equirect";
++      pick("exportFormat", state.key);
++      showName();
++      refresh();
++    };
++  }
++  for (const el of document.querySelectorAll("#exportDiscSize .sdopt")) {
++    el.onclick = () => {
++      saveName();
++      state.disc.size = parseInt(el.getAttribute("data-value"), 10) || 4096;
++      pick("exportDiscSize", state.disc.size);
++      showName();
++      refresh();
++    };
++  }
++  for (const el of document.querySelectorAll("#exportDiscCorners .sdopt")) {
++    el.onclick = () => {
++      state.disc.corners = el.getAttribute("data-value") === "black" ? "black" : "extend";
++      pick("exportDiscCorners", state.disc.corners);
++      refresh();
++    };
++  }
++  // sliders and number fields stay in step
++  const bindPair = (range, num, key, lo, hi) => {
++    range.value = String(state.disc[key]);
++    num.value = String(state.disc[key]);
++    const set = (v, from) => {
++      state.disc[key] = clampNum(v, lo, hi, state.disc[key]);
++      if (from !== range) range.value = String(state.disc[key]);
++      if (from !== num) num.value = String(state.disc[key]);
++      drawPreview();
++    };
++    range.oninput = () => set(range.value, range);
++    range.onchange = () => set(range.value, range);
++    num.oninput = () => { if (Number.isFinite(parseFloat(num.value))) set(num.value, num); };
++    num.onchange = () => set(num.value, null);
+   };
++  bindPair(skirtRange, skirtNum, "skirtDeg", 0, 85);
++  bindPair(yawRange, yawNum, "yawDeg", -360, 360);
++
++  showName();
++  nameInput.oninput = refresh;
++  $("exportNameReset").onclick = () => { delete state.names[state.key]; showName(); refresh(); };
++  $("exportOpenOut").onclick = () => openFolder(existingDateFolder ? existingDateFolder.nativePath : plan.skyboxFolderPath);
+   copyCheck.checked = state.copy.on && !!state.copy.path;
+-  copyCheck.onchange = () => refresh(); // sp-checkbox; its state is read again on Export anyway
+-  document.getElementById("exportCopyPick").onclick = async () => {
++  copyCheck.onchange = () => refresh();
++  $("exportCopyPick").onclick = async () => {
+     try {
+       const folder = await fs.getFolder();
+       if (folder) {
+@@ -1229,47 +1344,26 @@
+     }
+     refresh();
+   };
+-
+-  pick("exportFormat", state.format);
+-  pick("exportDiscSize", state.disc.size);
+-  pick("exportDiscCentre", state.disc.centre);
+-  pick("exportDiscCorners", state.disc.corners === "black" ? "black" : "extend");
+-  document.getElementById("exportDiscSkirt").value = String(state.disc.skirtDeg);
+-  document.getElementById("exportDiscYaw").value = String(state.disc.yawDeg);
+-  nameInput.value = isDisc() ? state.discName : state.name;
+-  for (const groupId of ["exportFormat", "exportDiscSize", "exportDiscCentre", "exportDiscCorners"]) {
+-    for (const el of document.querySelectorAll(`#${groupId} .sdopt`)) {
+-      el.onclick = () => {
+-        const v = el.getAttribute("data-value");
+-        if (groupId === "exportFormat") {
+-          if (!discApi && v === "disc") return;
+-          saveName();
+-          state.format = v === "disc" ? "disc" : "equirect";
+-          nameInput.value = isDisc() ? state.discName : state.name;
+-        }
+-        pick(groupId, v);
+-        refresh();
+-      };
+-    }
+-  }
+-  nameInput.oninput = refresh;
+-  resetLink.onclick = () => { nameInput.value = defaultName(); refresh(); };
+-  await refresh();
+-  const hideBox = document.getElementById("exportHideCheck");
++  let savedIn = "";
++  try { savedIn = srcDoc.name || srcDoc.title || ""; } catch (err) { savedIn = ""; }
++  $("exportSavedIn").textContent = savedIn ? `Settings saved in ${savedIn}` : "";
++  const hideBox = $("exportHideCheck");
+   hideBox.checked = false;
++  await refresh();
+ 
+-  const result = await dlg.uxpShowModal({ title: "Export EXR", resize: "none" });
+-  if (result !== "export") return null;
++  const res = await dlg.uxpShowModal({ title: "Export EXR", resize: "none" });
++  if (res !== "export") return null;
+   saveName();
++  state.disc.skirtDeg = clampNum(skirtNum.value, 0, 85, state.disc.skirtDeg);
++  state.disc.yawDeg = clampNum(yawNum.value, -360, 360, state.disc.yawDeg);
+   state.copy.on = !!copyCheck.checked && !!state.copy.path;
+-  state.disc = {
+-    size: parseInt(picked("exportDiscSize"), 10) || 4096,
+-    centre: ["nadir", "both"].includes(picked("exportDiscCentre")) ? picked("exportDiscCentre") : "zenith",
+-    corners: picked("exportDiscCorners") === "black" ? "black" : "extend",
+-    skirtDeg: num("exportDiscSkirt", 0, 0, 85),
+-    yawDeg: num("exportDiscYaw", 0, -360, 360)
++  return {
++    format: state.key === "equirect" ? "equirect" : "disc",
++    disc: { ...state.disc, centre: state.key === "equirect" ? (state.disc.centre || "zenith") : state.key },
++    names: { ...state.names },
++    copy: { ...state.copy },
++    hide: !!hideBox.checked
+   };
+-  return { ...state, hide: !!hideBox.checked };
+ }
+ 
+ function setExportDialogMenuState(shown) {
+@@ -1435,18 +1529,29 @@
+   const existingOut = await getEntryOrNull(skyboxFolder, "out");
+   const existingDate = existingOut ? await getEntryOrNull(existingOut, plan.dateFolder) : null;
+   const docSettings = await readDocSettings(srcDoc);
+-  // Export settings live in the document's XMP: exportName / exportDiscName
+-  // (custom names only, defaults follow the file name), exportFormat
+-  // ("disc" or unset = equirect) and exportDisc { size, centre, corners, skirtDeg,
+-  // yawDeg } (first default: the Sky Dome dialog's last values) and
+-  // exportCopyTo { on, path } (a second folder the saved EXR is copied to).
++  // Export settings live in the document's XMP:
++  //   exportFormat  "equirect" | "disc" (unset = equirect)
++  //   exportDisc    { size, centre: zenith|nadir|both, corners, skirtDeg, yawDeg }
++  //                 (first default: the Sky Dome dialog's last values)
++  //   exportNames   { equirect, zenith, nadir, both }: custom names only;
++  //                 a missing one follows the file name (+ _skydisc4096 etc.)
++  //   exportCopyTo  { on, path }: a second folder the saved EXR is copied to
++  // Older documents may have exportName (equirect) / exportDiscName (the disc
++  // of their exportDisc.centre): read once and folded into exportNames.
+   const discApi = globalThis.MooncloudSkyDome;
+   const discDefaults = discApi ? await discApi.discDefaults() : { size: 4096, centre: "zenith", corners: "extend", skirtDeg: 0, yawDeg: 0 };
++  const disc0 = { ...discDefaults, ...(docSettings.exportDisc || {}) };
++  const names0 = { ...(docSettings.exportNames || {}) };
++  if (docSettings.exportName && !names0.equirect) names0.equirect = sanitizeExportName(docSettings.exportName, "");
++  if (docSettings.exportDiscName && docSettings.exportDiscName !== plan.baseName + "_skydisc") {
++    const k = exportFormatKey("disc", disc0.centre);
++    if (!names0[k]) names0[k] = sanitizeExportName(docSettings.exportDiscName, "");
++  }
++  for (const k of Object.keys(names0)) if (!EXPORT_FORMATS.includes(k) || !names0[k]) delete names0[k];
+   const cfg = {
+-    name: sanitizeExportName(docSettings.exportName, plan.baseName),
+-    discName: sanitizeExportName(docSettings.exportDiscName, plan.baseName + "_skydisc"),
+     format: discApi && docSettings.exportFormat === "disc" ? "disc" : "equirect",
+-    disc: { ...discDefaults, ...(docSettings.exportDisc || {}) },
++    disc: disc0,
++    names: names0,
+     copy: { on: false, path: "", ...(docSettings.exportCopyTo || {}) }
+   };
+ 
+@@ -1456,12 +1561,13 @@
+       log("export cancelled");
+       return;
+     }
+-    Object.assign(cfg, { name: choice.name, discName: choice.discName, format: choice.format, disc: choice.disc, copy: choice.copy });
++    Object.assign(cfg, { format: choice.format, disc: choice.disc, names: choice.names, copy: choice.copy });
+     const changes = {
+-      exportName: cfg.name === plan.baseName ? undefined : cfg.name,
+-      exportDiscName: cfg.discName === plan.baseName + "_skydisc" ? undefined : cfg.discName,
+       exportFormat: cfg.format === "disc" ? "disc" : undefined,
+       exportDisc: cfg.format === "disc" || docSettings.exportDisc ? cfg.disc : undefined,
++      exportNames: Object.keys(cfg.names).length ? cfg.names : undefined,
++      exportName: undefined,
++      exportDiscName: undefined,
+       // { on, path }: after saving, also copy the EXR into this folder
+       exportCopyTo: cfg.copy && cfg.copy.path ? { on: !!cfg.copy.on, path: cfg.copy.path } : undefined
+     };
+@@ -1474,7 +1580,7 @@
+     if (keys.some((k) => JSON.stringify(changes[k]) !== JSON.stringify(docSettings[k]))) await updateDocSettings(srcDoc, changes);
+   }
+   const format = cfg.format;
+-  const outName = format === "disc" ? cfg.discName : cfg.name;
++  const outName = exportNameFor(cfg, plan.baseName);
+   if (docSettings.showExportDialog === false) {
+     const exists = !!(existingDate && (await getEntryOrNull(existingDate, outName + ".exr")));
+     if (exists && !(await confirmOverwrite(`${plan.skyboxFolderPath}/out/${plan.dateFolder}/${outName}.exr`))) {
