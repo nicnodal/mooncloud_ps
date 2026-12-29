@@ -400,18 +400,32 @@
     </div>
   </div>
   <dialog id="exportDialog">
-    <div class="ehead">Export EXR</div>
+    <div class="ehead sdhead">
+      <span style="flex: 1">Export EXR</span>
+      <sp-button id="exportCancelBtn" variant="secondary" quiet>Cancel</sp-button>
+      <sp-button id="exportOkBtn" variant="cta">Export</sp-button>
+    </div>
+    <div class="elabel">FORMAT</div>
+    <div class="sdrow">
+      <div class="sdrow" id="exportFormat">
+        <div class="sdopt" data-value="equirect">EQUIRECT 8192x4096</div>
+        <div class="sdopt" data-value="disc">STEREOGRAPHIC DISC</div>
+      </div>
+      <div class="sdrow" id="exportDiscSize" style="margin-left: 8px">
+        <div class="sdopt" data-value="2048">2048</div>
+        <div class="sdopt" data-value="4096">4096</div>
+        <div class="sdopt" data-value="8192">8192</div>
+      </div>
+    </div>
     <div class="elabel">STEPS</div>
     <div id="exportSteps"></div>
     <div class="elabel">OUTPUT NAME <span class="tlink" id="exportNameReset" hidden>reset to file name</span></div>
-    <div class="ename"><sp-textfield id="exportNameInput" placeholder="file name"></sp-textfield><span class="eext">.exr</span></div>
+    <div class="ename"><sp-textfield id="exportNameInput" placeholder="file name"></sp-textfield><span class="eext" id="exportExt">.exr</span></div>
     <div class="elabel">SAVES TO</div>
     <div id="exportPath"></div>
     <div id="exportOverwrite" hidden>A file with this name already exists and will be overwritten.</div>
     <div class="efoot">
       <sp-checkbox id="exportHideCheck">Don't show again for this document</sp-checkbox>
-      <sp-button id="exportCancelBtn" variant="secondary" quiet>Cancel</sp-button>
-      <sp-button id="exportOkBtn" variant="cta">Export</sp-button>
     </div>
   </dialog>
   <dialog id="skyDomeDialog">
