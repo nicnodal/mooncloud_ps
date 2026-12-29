@@ -244,6 +244,16 @@
       margin-top: 6px;
     }
 
+    #exportNote {
+      font-size: 11px;
+      color: #8b949a;
+      margin-top: 8px;
+    }
+
+    #exportDiscOpts[hidden] {
+      display: none;
+    }
+
     #exportOverwrite[hidden] {
       display: none;
     }
@@ -405,25 +415,32 @@
       <sp-button id="exportCancelBtn" variant="secondary" quiet>Cancel</sp-button>
       <sp-button id="exportOkBtn" variant="cta">Export</sp-button>
     </div>
-    <div class="elabel">FORMAT</div>
-    <div class="sdrow">
-      <div class="sdrow" id="exportFormat">
-        <div class="sdopt" data-value="equirect">EQUIRECT 8192x4096</div>
-        <div class="sdopt" data-value="disc">STEREOGRAPHIC DISC</div>
-      </div>
-      <div class="sdrow" id="exportDiscSize" style="margin-left: 8px">
-        <div class="sdopt" data-value="2048">2048</div>
-        <div class="sdopt" data-value="4096">4096</div>
-        <div class="sdopt" data-value="8192">8192</div>
-      </div>
-    </div>
-    <div class="elabel">STEPS</div>
-    <div id="exportSteps"></div>
-    <div class="elabel">OUTPUT NAME <span class="tlink" id="exportNameReset" hidden>reset to file name</span></div>
+    <div class="elabel">NAME <span class="tlink" id="exportNameReset" hidden>reset</span></div>
     <div class="ename"><sp-textfield id="exportNameInput" placeholder="file name"></sp-textfield><span class="eext" id="exportExt">.exr</span></div>
-    <div class="elabel">SAVES TO</div>
     <div id="exportPath"></div>
-    <div id="exportOverwrite" hidden>A file with this name already exists and will be overwritten.</div>
+    <div id="exportOverwrite" hidden>Exists, will be overwritten.</div>
+    <div class="elabel">FORMAT</div>
+    <div class="sdrow" id="exportFormat">
+      <div class="sdopt" data-value="equirect">EQUIRECT 8192x4096</div>
+      <div class="sdopt" data-value="disc">STEREOGRAPHIC DISC</div>
+    </div>
+    <div id="exportDiscOpts">
+      <div class="sdrow" style="margin-top: 8px">
+        <div class="sdrow" id="exportDiscSize">
+          <div class="sdopt" data-value="2048">2048</div>
+          <div class="sdopt" data-value="4096">4096</div>
+          <div class="sdopt" data-value="8192">8192</div>
+        </div>
+        <div class="sdrow" id="exportDiscCentre" style="margin-left: 8px">
+          <div class="sdopt" data-value="zenith">ZENITH</div>
+          <div class="sdopt" data-value="nadir">NADIR</div>
+        </div>
+      </div>
+      <div class="sdfield" style="margin-top: 6px"><span class="sdflabel">Skirt</span><sp-textfield id="exportDiscSkirt" type="number"></sp-textfield><span class="sdhint">deg</span></div>
+      <div class="sdfield"><span class="sdflabel">Yaw</span><sp-textfield id="exportDiscYaw" type="number"></sp-textfield><span class="sdhint">deg</span></div>
+    </div>
+    <div id="exportNote"></div>
+    <div id="exportSteps" hidden></div>
     <div class="efoot">
       <sp-checkbox id="exportHideCheck">Don't show again for this document</sp-checkbox>
     </div>

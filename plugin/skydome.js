@@ -11,7 +11,7 @@
   const { app, imaging, core, action, constants } = require("photoshop");
   const SL = globalThis.SkyLayout;
 
-  const SKYDOME_BUILD = "2026-12-29 skydome-v2.6 disc EXR export";
+  const SKYDOME_BUILD = "2026-12-29 skydome-v2.7 disc EXR export, options in dialog";
   const SETTINGS_KEY = "mooncloud.skyDome.v1";
   const DEFAULTS = { layout: "frame", size: 4096, yawDeg: 0, bandDeg: 10, minSamples: 3, skirtDeg: 0, corners: "extend", centre: "zenith" };
   const SIZES = [2048, 4096, 8192];
@@ -660,32 +660,30 @@
   }
 
   // ---- for Export EXR's "Stereographic disc" format (index.js): the same
-  // Disc conversion as DOME > CONVERT, with the remembered centre / skirt /
-  // yaw, rendered into a temp 32-bit document that index.js flattens, saves
-  // as EXR and closes.
-  async function discExportInfo(doc) {
+  // Disc conversion as DOME > CONVERT, with the settings chosen in the export
+  // dialog, rendered into a temp 32-bit document that index.js flattens,
+  // saves as EXR and closes.
+  async function discDefaults() {
     const s = await loadSettings();
-    const src = describeSource(doc);
-    const centre = s.centre === "nadir" ? "nadir" : "zenith";
-    const bad = centre === "nadir" && src.elBottom > -1;
-    return {
-      centre, skirtDeg: s.skirtDeg, yawDeg: s.yawDeg,
-      summary: `${centre} centre, skirt ${s.skirtDeg}°, yaw ${s.yawDeg}° (as last used in DOME › CONVERT), from ${src.note}` +
-        (bad ? ". NADIR NEEDS A FULL EQUIRECT" : "")
-    };
+    return { size: SIZES.includes(s.size) ? s.size : 4096, centre: s.centre === "nadir" ? "nadir" : "zenith", skirtDeg: s.skirtDeg, yawDeg: s.yawDeg };
   }
-  async function renderDiscForExport(srcDoc, size, executionContext) {
+  async function sourceNote(doc) {
+    return describeSource(doc).note;
+  }
+  async function renderDiscForExport(srcDoc, disc, executionContext) {
     const s = await loadSettings();
     const src = describeSource(srcDoc);
     if (src.problems.length) throw new Error(src.problems.join(" "));
-    const centre = s.centre === "nadir" ? "nadir" : "zenith";
+    const size = SIZES.includes(disc.size) ? disc.size : 4096;
+    const centre = disc.centre === "nadir" ? "nadir" : "zenith";
+    const skirtDeg = Math.min(85, Math.max(0, Number(disc.skirtDeg) || 0)), yawDeg = Number(disc.yawDeg) || 0;
     if (centre === "nadir" && src.elBottom > -1) throw new Error(`a nadir disc needs a full equirect; this one only goes down to ${fmtDeg(src.elBottom)}`);
     const report = (value, phase) => executionContext.reportProgress({ value, commandName: `Exporting disc EXR: ${phase}` });
-    log(`export disc: ${src.width}x${src.rows} (el ${src.elTop}..${src.elBottom.toFixed(1)}) -> ${size}x${size}, ${centre} centre, skirt ${s.skirtDeg}, yaw ${s.yawDeg}`);
+    log(`export disc: ${src.width}x${src.rows} (el ${src.elTop}..${src.elBottom.toFixed(1)}) -> ${size}x${size}, ${centre} centre, skirt ${skirtDeg}, yaw ${yawDeg}`);
     const source = await readSource(srcDoc, src, executionContext, (f) => report(0.1 * f, "reading"));
     const conv = SL.createConverter(source.data, src.width, src.rows, source.components, {
       layout: "disc", size, elTop: src.elTop, elBottom: src.elBottom, centre,
-      yawDeg: s.yawDeg, skirtDeg: s.skirtDeg, minSamples: s.minSamples, corners: "extend", ignoreAlpha: true
+      yawDeg, skirtDeg, minSamples: s.minSamples, corners: "extend", ignoreAlpha: true
     });
     let profile;
     try {
@@ -707,7 +705,7 @@
     }
     return outDoc;
   }
-  globalThis.MooncloudSkyDome = { DISC_EXR_SUFFIX: "_skydisc", discExportInfo, renderDiscForExport };
+  globalThis.MooncloudSkyDome = { discDefaults, sourceNote, renderDiscForExport };
 
   // ---- wiring
   const btn = document.getElementById("skyDomeBtn");

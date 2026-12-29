@@ -1,27 +1,46 @@
 --- index.js.orig	2026-12-29 22:37:24.079348939 +0000
-+++ index.js	2026-12-29 22:38:24.320384110 +0000
++++ index.js	2026-12-29 22:47:58.793965387 +0000
 @@ -7,7 +7,7 @@
  const DEFAULT_PREVIEW = { resolution: "2k", color: "srgb", exposure: 0 };
  const PANEL_ID = "equirectPanel"; // must match manifest.json entrypoints[0].id
  const MC_KEY_FILENAME = "mooncloud.json";
 -const BUILD = "2026-11-15 mooncloud-review-self-hosted"; // logged at startup, to confirm which copy is loaded
-+const BUILD = "2026-12-29 mooncloud-review-self-hosted + disc export"; // logged at startup, to confirm which copy is loaded
++const BUILD = "2026-12-29 mooncloud-review-self-hosted + disc export v2"; // logged at startup, to confirm which copy is loaded
  
  // ---------- Mooncloud API key storage ----------
  // The webview's localStorage throws "Storage is not supported" (UXP
-@@ -1149,10 +1149,37 @@
- // editable output name. Returns { name, hide } to go ahead, or null.
- // "Don't show again" is saved in the document and undone from the panel
- // menu (Show Export Dialog).
+@@ -1145,46 +1145,97 @@
+   return clean || fallback;
+ }
+ 
+-// Pre-export summary: what will happen and where the file lands, with an
+-// editable output name. Returns { name, hide } to go ahead, or null.
+-// "Don't show again" is saved in the document and undone from the panel
+-// menu (Show Export Dialog).
 -async function showExportDialog(plan, srcDoc, existingDateFolder, initialName) {
-+async function showExportDialog(plan, srcDoc, existingDateFolder, initialName, initialFormat) {
++// Export dialog: output name, format (equirect, or a stereographic disc made
++// like DOME > CONVERT's Disc, see skydome.js) and the disc's settings.
++// Returns { name, discName, format, disc, hide } to go ahead, or null.
++// Everything is remembered in the document (see exportSkyboxExr); "Don't
++// show again" is undone from the panel menu (Show Export Dialog).
++async function showExportDialog(plan, srcDoc, existingDateFolder, init) {
    const dlg = document.getElementById("exportDialog");
 -  if (!dlg || typeof dlg.uxpShowModal !== "function") return { name: initialName, hide: false };
-+  const fmt0 = initialFormat || { format: "equirect", discSize: 4096 };
-+  if (!dlg || typeof dlg.uxpShowModal !== "function") return { name: initialName, hide: false, ...fmt0 };
- 
-+  // FORMAT: equirect (default) or a stereographic disc (DOME > CONVERT's Disc, in skydome.js)
+-
+-  const steps = [`Check ${srcDoc.name}: 32-bit RGB, saved in wip`];
+-  if (plan.croppedRows > 0) {
+-    steps.push(`Crop ${plan.croppedRows} rows off the bottom to make it 2:1`);
+-  }
+-  steps.push(plan.srcWidth === EXPORT_WIDTH
+-    ? `Keep size ${EXPORT_WIDTH}x${EXPORT_HEIGHT} (no resampling)`
+-    : `Downscale ${plan.srcWidth}x${plan.srcHeight} to ${EXPORT_WIDTH}x${EXPORT_HEIGHT} (area average)`);
+-  steps.push("Flatten visible layers into a temporary copy (master untouched)");
+-  steps.push("Save as 32-bit OpenEXR, no alpha");
 +  const discApi = globalThis.MooncloudSkyDome;
++  const state = { ...init, disc: { ...init.disc } };
++  if (!discApi) state.format = "equirect";
++  if (!dlg || typeof dlg.uxpShowModal !== "function") return { ...state, hide: false };
++
 +  const pick = (groupId, value) => {
 +    for (const el of document.querySelectorAll(`#${groupId} .sdopt`)) {
 +      if (el.getAttribute("data-value") === String(value)) el.classList.add("on");
@@ -32,128 +51,138 @@
 +    const on = document.querySelector(`#${groupId} .sdopt.on`);
 +    return on ? on.getAttribute("data-value") : null;
 +  };
-+  pick("exportFormat", discApi && fmt0.format === "disc" ? "disc" : "equirect");
-+  pick("exportDiscSize", fmt0.discSize || 4096);
-+  const discInfo = discApi ? await discApi.discExportInfo(srcDoc) : null;
-+  const isDisc = () => !!discApi && picked("exportFormat") === "disc";
-+  const discSize = () => parseInt(picked("exportDiscSize"), 10) || 4096;
-+
-+  const renderSteps = () => {
-+  if (isDisc()) {
-+    const s = [`Check ${srcDoc.name}: 32-bit RGB, saved in wip`,
-+      `Convert to a ${discSize()}x${discSize()} stereographic disc: ${discInfo.summary}`,
-+      "Flatten visible layers into a temporary copy (master untouched)",
-+      "Save as 32-bit OpenEXR, no alpha"];
-+    return s;
-+  }
-   const steps = [`Check ${srcDoc.name}: 32-bit RGB, saved in wip`];
-   if (plan.croppedRows > 0) {
-     steps.push(`Crop ${plan.croppedRows} rows off the bottom to make it 2:1`);
-@@ -1162,19 +1189,39 @@
-     : `Downscale ${plan.srcWidth}x${plan.srcHeight} to ${EXPORT_WIDTH}x${EXPORT_HEIGHT} (area average)`);
-   steps.push("Flatten visible layers into a temporary copy (master untouched)");
-   steps.push("Save as 32-bit OpenEXR, no alpha");
-+  return steps;
++  const num = (id, fallback, lo, hi) => {
++    const v = parseFloat(document.getElementById(id).value);
++    return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
 +  };
++  const isDisc = () => state.format === "disc";
++  const defaultName = () => (isDisc() ? plan.baseName + "_skydisc" : plan.baseName);
++  const srcNote = discApi ? await discApi.sourceNote(srcDoc) : null;
  
-   const list = document.getElementById("exportSteps");
+-  const list = document.getElementById("exportSteps");
 -  list.innerHTML = steps.map((t, i) => `<div class="estep"><span class="enum">${i + 1}</span>${escapeHtml(t)}</div>`).join("");
-+  const discSizeRow = document.getElementById("exportDiscSize");
-+  const extEl = document.getElementById("exportExt");
-+  const drawSteps = () => {
-+    list.innerHTML = renderSteps().map((t, i) => `<div class="estep"><span class="enum">${i + 1}</span>${escapeHtml(t)}</div>`).join("");
-+    if (discSizeRow) discSizeRow.style.visibility = isDisc() ? "visible" : "hidden";
-+    if (extEl) extEl.textContent = isDisc() ? discApi.DISC_EXR_SUFFIX + ".exr" : ".exr";
-+  };
-+  drawSteps();
    const nameInput = document.getElementById("exportNameInput");
    const pathEl = document.getElementById("exportPath");
    const warn = document.getElementById("exportOverwrite");
    const resetLink = document.getElementById("exportNameReset");
++  const noteEl = document.getElementById("exportNote");
++  const discOpts = document.getElementById("exportDiscOpts");
++  const readName = () => sanitizeExportName(nameInput.value, defaultName());
++  const saveName = () => { if (isDisc()) state.discName = readName(); else state.name = readName(); };
++
    const refresh = async () => {
-     const name = sanitizeExportName(nameInput.value, plan.baseName);
--    pathEl.textContent = `${plan.skyboxFolderPath}/out/${plan.dateFolder}/${name}.exr`;
-+    const file = name + (isDisc() ? discApi.DISC_EXR_SUFFIX : "") + ".exr";
-+    pathEl.textContent = `${plan.skyboxFolderPath}/out/${plan.dateFolder}/${file}`;
-     resetLink.hidden = name === plan.baseName;
--    warn.hidden = !(existingDateFolder && (await getEntryOrNull(existingDateFolder, name + ".exr")));
-+    warn.hidden = !(existingDateFolder && (await getEntryOrNull(existingDateFolder, file)));
+-    const name = sanitizeExportName(nameInput.value, plan.baseName);
++    const name = readName();
+     pathEl.textContent = `${plan.skyboxFolderPath}/out/${plan.dateFolder}/${name}.exr`;
+-    resetLink.hidden = name === plan.baseName;
++    resetLink.hidden = name === defaultName();
++    discOpts.hidden = !isDisc();
++    if (isDisc()) {
++      const centre = picked("exportDiscCentre");
++      noteEl.textContent = `From ${srcNote}` + (centre === "nadir" && /half/.test(srcNote) ? ". Nadir needs a full equirect." : "");
++    } else {
++      noteEl.textContent = (plan.croppedRows > 0 ? `Bottom ${plan.croppedRows} rows cropped. ` : "") +
++        (plan.srcWidth === EXPORT_WIDTH ? "No resampling." : `Area-average downscale from ${plan.srcWidth}x${plan.srcHeight}.`);
++    }
+     warn.hidden = !(existingDateFolder && (await getEntryOrNull(existingDateFolder, name + ".exr")));
    };
-+  for (const groupId of ["exportFormat", "exportDiscSize"]) {
+-  nameInput.value = initialName;
++
++  pick("exportFormat", state.format);
++  pick("exportDiscSize", state.disc.size);
++  pick("exportDiscCentre", state.disc.centre);
++  document.getElementById("exportDiscSkirt").value = String(state.disc.skirtDeg);
++  document.getElementById("exportDiscYaw").value = String(state.disc.yawDeg);
++  nameInput.value = isDisc() ? state.discName : state.name;
++  for (const groupId of ["exportFormat", "exportDiscSize", "exportDiscCentre"]) {
 +    for (const el of document.querySelectorAll(`#${groupId} .sdopt`)) {
 +      el.onclick = () => {
-+        if (!discApi && el.getAttribute("data-value") === "disc") return;
-+        pick(groupId, el.getAttribute("data-value"));
-+        drawSteps();
++        const v = el.getAttribute("data-value");
++        if (groupId === "exportFormat") {
++          if (!discApi && v === "disc") return;
++          saveName();
++          state.format = v === "disc" ? "disc" : "equirect";
++          nameInput.value = isDisc() ? state.discName : state.name;
++        }
++        pick(groupId, v);
 +        refresh();
 +      };
 +    }
 +  }
-   nameInput.value = initialName;
    nameInput.oninput = refresh;
-   resetLink.onclick = () => { nameInput.value = plan.baseName; refresh(); };
-@@ -1184,7 +1231,10 @@
+-  resetLink.onclick = () => { nameInput.value = plan.baseName; refresh(); };
++  resetLink.onclick = () => { nameInput.value = defaultName(); refresh(); };
+   await refresh();
+   const hideBox = document.getElementById("exportHideCheck");
+   hideBox.checked = false;
  
    const result = await dlg.uxpShowModal({ title: "Export EXR", resize: "none" });
    if (result !== "export") return null;
 -  return { name: sanitizeExportName(nameInput.value, plan.baseName), hide: !!hideBox.checked };
-+  return {
-+    name: sanitizeExportName(nameInput.value, plan.baseName), hide: !!hideBox.checked,
-+    format: isDisc() ? "disc" : "equirect", discSize: discSize()
++  saveName();
++  state.disc = {
++    size: parseInt(picked("exportDiscSize"), 10) || 4096,
++    centre: picked("exportDiscCentre") === "nadir" ? "nadir" : "zenith",
++    skirtDeg: num("exportDiscSkirt", 0, 0, 85),
++    yawDeg: num("exportDiscYaw", 0, -360, 360)
 +  };
++  return { ...state, hide: !!hideBox.checked };
  }
  
  function setExportDialogMenuState(shown) {
-@@ -1351,31 +1401,42 @@
+@@ -1350,25 +1401,43 @@
+   const existingOut = await getEntryOrNull(skyboxFolder, "out");
    const existingDate = existingOut ? await getEntryOrNull(existingOut, plan.dateFolder) : null;
    const docSettings = await readDocSettings(srcDoc);
-   let outName = sanitizeExportName(docSettings.exportName, plan.baseName);
+-  let outName = sanitizeExportName(docSettings.exportName, plan.baseName);
++  // Export settings live in the document's XMP: exportName / exportDiscName
++  // (custom names only, defaults follow the file name), exportFormat
++  // ("disc" or unset = equirect) and exportDisc { size, centre, skirtDeg,
++  // yawDeg } (first default: the Sky Dome dialog's last values).
 +  const discApi = globalThis.MooncloudSkyDome;
-+  let format = discApi && docSettings.exportFormat === "disc" ? "disc" : "equirect";
-+  let discSize = [2048, 4096, 8192].includes(docSettings.exportDiscSize) ? docSettings.exportDiscSize : 4096;
++  const discDefaults = discApi ? await discApi.discDefaults() : { size: 4096, centre: "zenith", skirtDeg: 0, yawDeg: 0 };
++  const cfg = {
++    name: sanitizeExportName(docSettings.exportName, plan.baseName),
++    discName: sanitizeExportName(docSettings.exportDiscName, plan.baseName + "_skydisc"),
++    format: discApi && docSettings.exportFormat === "disc" ? "disc" : "equirect",
++    disc: { ...discDefaults, ...(docSettings.exportDisc || {}) }
++  };
  
    if (docSettings.showExportDialog !== false) {
 -    const choice = await showExportDialog(plan, srcDoc, existingDate, outName);
-+    const choice = await showExportDialog(plan, srcDoc, existingDate, outName, { format, discSize });
++    const choice = await showExportDialog(plan, srcDoc, existingDate, cfg);
      if (!choice) {
        log("export cancelled");
        return;
      }
-     outName = choice.name;
-+    format = choice.format === "disc" ? "disc" : "equirect";
-+    discSize = choice.discSize;
-     // A custom name is remembered in the document; the default isn't stored,
+-    outName = choice.name;
+-    // A custom name is remembered in the document; the default isn't stored,
 -    // so it keeps following the file name.
-+    // so it keeps following the file name. So is the format (disc only).
-     const changes = { exportName: outName === plan.baseName ? undefined : outName };
-+    if (format === "disc" || docSettings.exportFormat) {
-+      changes.exportFormat = format === "disc" ? "disc" : undefined;
-+      changes.exportDiscSize = format === "disc" ? discSize : undefined;
-+    }
+-    const changes = { exportName: outName === plan.baseName ? undefined : outName };
++    Object.assign(cfg, { name: choice.name, discName: choice.discName, format: choice.format, disc: choice.disc });
++    const changes = {
++      exportName: cfg.name === plan.baseName ? undefined : cfg.name,
++      exportDiscName: cfg.discName === plan.baseName + "_skydisc" ? undefined : cfg.discName,
++      exportFormat: cfg.format === "disc" ? "disc" : undefined,
++      exportDisc: cfg.format === "disc" || docSettings.exportDisc ? cfg.disc : undefined
++    };
      if (choice.hide) {
        changes.showExportDialog = false;
        setExportDialogMenuState(false);
        log("export dialog hidden for this document (re-enable from the panel menu: Show Export Dialog)");
      }
 -    if (changes.exportName !== docSettings.exportName || choice.hide) await updateDocSettings(srcDoc, changes);
-+    if (changes.exportName !== docSettings.exportName || choice.hide ||
-+      changes.exportFormat !== docSettings.exportFormat || changes.exportDiscSize !== docSettings.exportDiscSize) await updateDocSettings(srcDoc, changes);
-   } else {
--    const exists = !!(existingDate && (await getEntryOrNull(existingDate, outName + ".exr")));
--    if (exists && !(await confirmOverwrite(`${plan.skyboxFolderPath}/out/${plan.dateFolder}/${outName}.exr`))) {
-+    const file = outName + (format === "disc" ? discApi.DISC_EXR_SUFFIX : "") + ".exr";
-+    const exists = !!(existingDate && (await getEntryOrNull(existingDate, file)));
-+    if (exists && !(await confirmOverwrite(`${plan.skyboxFolderPath}/out/${plan.dateFolder}/${file}`))) {
+-  } else {
++    const keys = Object.keys(changes);
++    if (keys.some((k) => JSON.stringify(changes[k]) !== JSON.stringify(docSettings[k]))) await updateDocSettings(srcDoc, changes);
++  }
++  const format = cfg.format;
++  const outName = format === "disc" ? cfg.discName : cfg.name;
++  if (docSettings.showExportDialog === false) {
+     const exists = !!(existingDate && (await getEntryOrNull(existingDate, outName + ".exr")));
+     if (exists && !(await confirmOverwrite(`${plan.skyboxFolderPath}/out/${plan.dateFolder}/${outName}.exr`))) {
        log("export cancelled, existing file kept");
-       return;
-     }
-   }
--  plan.exrName = outName + ".exr";
-+  plan.exrName = outName + (format === "disc" ? discApi.DISC_EXR_SUFFIX : "") + ".exr";
-   plan.displayPath = `${plan.skyboxFolderPath}/out/${plan.dateFolder}/${plan.exrName}`;
-   log(`export: writing ${plan.displayPath}`);
- 
-@@ -1388,7 +1449,7 @@
+@@ -1388,7 +1457,7 @@
      const dstW = EXPORT_WIDTH, dstH = EXPORT_HEIGHT;
      const xw = areaWeights(srcW, dstW);
      const yw = areaWeights(srcH, dstH);
@@ -162,7 +191,7 @@
  
      let profile;
      try {
-@@ -1396,11 +1457,16 @@
+@@ -1396,11 +1465,16 @@
      } catch (err) {
        profile = undefined;
      }
@@ -170,7 +199,7 @@
 +    // Stereographic disc: skydome.js renders it into its own temp document
 +    // (closed again if that fails); flatten / save / close below are shared.
 +    const outDoc = format === "disc"
-+      ? await discApi.renderDiscForExport(srcDoc, discSize, executionContext)
++      ? await discApi.renderDiscForExport(srcDoc, cfg.disc, executionContext)
 +      : await createExportDoc(dstW, dstH, profile);
  
      let step = "reading pixels";
@@ -180,7 +209,7 @@
        const rowAcc = new Float32Array(srcW * 3);
  
        for (let b0 = 0; b0 < dstH; b0 += EXPORT_BAND_ROWS) {
-@@ -1474,6 +1540,7 @@
+@@ -1474,6 +1548,7 @@
          executionContext.reportProgress({ value: b1 / dstH, commandName: "Exporting skybox EXR" });
          if ((b0 / EXPORT_BAND_ROWS) % 16 === 0) log(`export: rows ${b0}-${b1} of ${dstH}`);
        }

@@ -63,10 +63,9 @@ function run(depth, W, H, half, settings, btnId = "skyDomeBtn", docName = "INTER
 }
 (async () => {
   const { ctx, logs, written } = run(32, 1440, 720, false, { centre: "zenith", skirtDeg: 5, yawDeg: 10 });
-  const info = await ctx.MooncloudSkyDome.discExportInfo(ctx.require("photoshop").app.activeDocument);
-  console.log("info:", info.summary);
-  const doc = await ctx.MooncloudSkyDome.renderDiscForExport(ctx.require("photoshop").app.activeDocument, 2048, { isCancelled: false, reportProgress() {} });
+  console.log("defaults:", JSON.stringify(await ctx.MooncloudSkyDome.discDefaults()), "note:", await ctx.MooncloudSkyDome.sourceNote(ctx.require("photoshop").app.activeDocument));
+  const doc = await ctx.MooncloudSkyDome.renderDiscForExport(ctx.require("photoshop").app.activeDocument, { size: 2048, centre: "nadir", skirtDeg: 20, yawDeg: 5 }, { isCancelled: false, reportProgress() {} });
   const puts = written.puts;
-  console.log(`doc ${doc.width}x${doc.height} depth ${doc.depth}, ${puts.length} puts, ${puts[0].imageData.components}ch, suffix ${ctx.MooncloudSkyDome.DISC_EXR_SUFFIX}`);
+  console.log(`doc ${doc.width}x${doc.height} depth ${doc.depth}, ${puts.length} puts, ${puts[0].imageData.components}ch`);
   logs.forEach((l) => console.log("   " + l));
 })();
