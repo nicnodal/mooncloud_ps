@@ -64,7 +64,7 @@
      }
  
      .efoot sp-checkbox {
-@@ -385,6 +371,201 @@
+@@ -385,6 +371,207 @@
      #sdDiscOpts[hidden] {
        display: none;
      }
@@ -129,6 +129,12 @@
 +    #exportEquiOpts[hidden],
 +    #exportDiscOpts[hidden] {
 +      display: none;
++    }
++
++    .xhint {
++      font-size: 10px;
++      color: #8b949a;
++      margin-left: 8px;
 +    }
 +
 +    #exportClash {
@@ -266,7 +272,7 @@
    </style>
  </head>
  
-@@ -432,45 +613,67 @@
+@@ -432,45 +619,73 @@
        <sp-button id="exportCancelBtn" variant="secondary" quiet>Cancel</sp-button>
        <sp-button id="exportOkBtn" variant="cta">Export</sp-button>
      </div>
@@ -354,6 +360,12 @@
 -    <div id="exportNote"></div>
 -    <div id="exportSteps" hidden></div>
 +    <div class="esec">
++      <div class="xrow" title="Flips the exported image horizontally and vertically (the in-game shader flips it back). The document is not changed.">
++        <sp-checkbox id="exportMirrorCheck">Mirror</sp-checkbox>
++        <span class="xhint">flip horizontally + vertically on export</span>
++      </div>
++    </div>
++    <div class="esec">
 +      <div class="xrow">
 +        <sp-checkbox id="exportCopyCheck">Copy to</sp-checkbox>
 +        <span id="exportCopyPath"></span>
@@ -375,7 +387,7 @@
  const PANEL_ID = "equirectPanel"; // must match manifest.json entrypoints[0].id
  const MC_KEY_FILENAME = "mooncloud.json";
 -const BUILD = "2026-12-29 mooncloud-review-self-hosted + disc export v5 copy-to"; // logged at startup, to confirm which copy is loaded
-+const BUILD = "2026-12-29 mooncloud-review-self-hosted + export dialog v6.1 (resizable)"; // logged at startup, to confirm which copy is loaded
++const BUILD = "2026-12-29 mooncloud-review-self-hosted + export dialog v6.2 (mirror)"; // logged at startup, to confirm which copy is loaded
  
  // ---------- Mooncloud API key storage ----------
  // The webview's localStorage throws "Storage is not supported" (UXP
@@ -397,7 +409,7 @@
  }
  
  async function getEntryOrNull(parent, name) {
-@@ -1145,79 +1145,200 @@
+@@ -1145,79 +1145,207 @@
    return clean || fallback;
  }
  
@@ -445,11 +457,12 @@
 +    key: exportFormatKey(init.format, init.disc.centre),
 +    disc: { ...init.disc },
 +    names: { ...(init.names || {}) },
-+    copy: { on: !!(init.copy && init.copy.on), path: (init.copy && init.copy.path) || "" }
++    copy: { on: !!(init.copy && init.copy.on), path: (init.copy && init.copy.path) || "" },
++    mirror: !!init.mirror
 +  };
 +  if (!discApi) state.key = "equirect";
 +  if (!dlg || typeof dlg.uxpShowModal !== "function") {
-+    return { format: state.key === "equirect" ? "equirect" : "disc", disc: { ...state.disc, centre: state.key === "equirect" ? state.disc.centre : state.key }, names: state.names, copy: state.copy, hide: false };
++    return { format: state.key === "equirect" ? "equirect" : "disc", disc: { ...state.disc, centre: state.key === "equirect" ? state.disc.centre : state.key }, names: state.names, copy: state.copy, mirror: state.mirror, hide: false };
 +  }
 +  const $ = (id) => document.getElementById(id);
    const pick = (groupId, value) => {
@@ -487,12 +500,14 @@
 +    const box = $("exportPreview");
 +    const d = state.disc;
 +    if (!isDisc()) {
++      const top = state.mirror ? "#3a2f28" : "#3d78c4", bottom = state.mirror ? "#3d78c4" : "#3a2f28";
 +      box.innerHTML = '<div style="width: 140px; height: 70px">' +
-+        '<div style="height: 35px; background: #3d78c4"></div><div style="height: 1px; background: #f0b37a"></div>' +
-+        '<div style="height: 34px; background: #3a2f28"></div></div>';
++        `<div style="height: 35px; background: ${top}"></div><div style="height: 1px; background: #f0b37a"></div>` +
++        `<div style="height: 34px; background: ${bottom}"></div></div>`;
 +      return;
 +    }
-+    const centres = state.key === "both" ? ["zenith", "nadir"] : [state.key];
++    // Mirror = flip H + V of the whole image (a 180 degree turn): Pair swaps sides
++    const centres = state.key === "both" ? (state.mirror ? ["nadir", "zenith"] : ["zenith", "nadir"]) : [state.key];
 +    const sz = centres.length === 2 ? 72 : 92;
 +    // horizon radius as a fraction of the disc radius (stereographic: tan of half the zenith angle)
 +    const t = (deg) => Math.tan((deg * Math.PI / 180) / 2);
@@ -503,8 +518,9 @@
 +      const discCol = sky ? "#3d78c4" : "#3a2f28", outer = sky ? "#3a2f28" : "#3d78c4";
 +      const corner = d.corners === "black" ? "#000" : outer;
 +      const hr = Math.round(sz / 2 * hFrac);
-+      const yx = Math.round(sz / 2 + Math.sin(yaw) * (sz / 2 - 6) - 2.5);
-+      const yy = Math.round(sz / 2 - Math.cos(yaw) * (sz / 2 - 6) - 2.5);
++      const m = state.mirror ? -1 : 1;
++      const yx = Math.round(sz / 2 + m * Math.sin(yaw) * (sz / 2 - 6) - 2.5);
++      const yy = Math.round(sz / 2 - m * Math.cos(yaw) * (sz / 2 - 6) - 2.5);
 +      return `<div class="pvcell" style="width: ${sz}px; height: ${sz}px; background: ${corner}; margin: 0 2px">` +
 +        `<div class="pvdisc" style="left: 0; top: 0; width: ${sz}px; height: ${sz}px; background: ${outer}"></div>` +
 +        `<div class="pvdisc" style="left: ${sz / 2 - hr}px; top: ${sz / 2 - hr}px; width: ${2 * hr}px; height: ${2 * hr}px; background: ${discCol}"></div>` +
@@ -553,7 +569,7 @@
 +    $("exportEquiOpts").hidden = isDisc();
 +    $("exportDiscOpts").hidden = !isDisc();
 +    const size = state.disc.size;
-+    $("exportDims").textContent = (isDisc() ? `${state.key === "both" ? 2 * size : size} x ${size}` : `${EXPORT_WIDTH} x ${EXPORT_HEIGHT}`) + "  32-bit RGB";
++    $("exportDims").textContent = (isDisc() ? `${state.key === "both" ? 2 * size : size} x ${size}` : `${EXPORT_WIDTH} x ${EXPORT_HEIGHT}`) + "  32-bit RGB" + (state.mirror ? "  mirrored" : "");
 +    $("exportSrcSize").textContent = `${plan.srcWidth} x ${plan.srcHeight + plan.croppedRows}` + (plan.croppedRows > 0 ? ` (bottom ${plan.croppedRows} rows cropped)` : "");
 +    $("exportResample").textContent = plan.srcWidth === EXPORT_WIDTH ? "None" : "Area average";
 +    const warn = $("exportDiscWarn");
@@ -643,11 +659,14 @@
 -  copyCheck.onchange = () => refresh(); // sp-checkbox; its state is read again on Export anyway
 -  document.getElementById("exportCopyPick").onclick = async () => {
 +  copyCheck.onchange = () => refresh();
++  const mirrorCheck = $("exportMirrorCheck");
++  mirrorCheck.checked = state.mirror;
++  mirrorCheck.onchange = () => { state.mirror = !!mirrorCheck.checked; refresh(); };
 +  $("exportCopyPick").onclick = async () => {
      try {
        const folder = await fs.getFolder();
        if (folder) {
-@@ -1229,47 +1350,26 @@
+@@ -1229,47 +1357,28 @@
      }
      refresh();
    };
@@ -699,18 +718,20 @@
 -    corners: picked("exportDiscCorners") === "black" ? "black" : "extend",
 -    skirtDeg: num("exportDiscSkirt", 0, 0, 85),
 -    yawDeg: num("exportDiscYaw", 0, -360, 360)
++  state.mirror = !!mirrorCheck.checked;
 +  return {
 +    format: state.key === "equirect" ? "equirect" : "disc",
 +    disc: { ...state.disc, centre: state.key === "equirect" ? (state.disc.centre || "zenith") : state.key },
 +    names: { ...state.names },
 +    copy: { ...state.copy },
++    mirror: state.mirror,
 +    hide: !!hideBox.checked
    };
 -  return { ...state, hide: !!hideBox.checked };
  }
  
  function setExportDialogMenuState(shown) {
-@@ -1435,18 +1535,29 @@
+@@ -1435,19 +1544,32 @@
    const existingOut = await getEntryOrNull(skyboxFolder, "out");
    const existingDate = existingOut ? await getEntryOrNull(existingOut, plan.dateFolder) : null;
    const docSettings = await readDocSettings(srcDoc);
@@ -726,6 +747,7 @@
 +  //   exportNames   { equirect, zenith, nadir, both }: custom names only;
 +  //                 a missing one follows the file name (+ _skydisc4096 etc.)
 +  //   exportCopyTo  { on, path }: a second folder the saved EXR is copied to
++//   exportMirror  true: the EXR is flipped horizontally + vertically (the game's shader flips it back)
 +  // Older documents may have exportName (equirect) / exportDiscName (the disc
 +  // of their exportDisc.centre): read once and folded into exportNames.
    const discApi = globalThis.MooncloudSkyDome;
@@ -743,17 +765,20 @@
 -    discName: sanitizeExportName(docSettings.exportDiscName, plan.baseName + "_skydisc"),
      format: discApi && docSettings.exportFormat === "disc" ? "disc" : "equirect",
 -    disc: { ...discDefaults, ...(docSettings.exportDisc || {}) },
+-    copy: { on: false, path: "", ...(docSettings.exportCopyTo || {}) }
 +    disc: disc0,
 +    names: names0,
-     copy: { on: false, path: "", ...(docSettings.exportCopyTo || {}) }
++    copy: { on: false, path: "", ...(docSettings.exportCopyTo || {}) },
++    mirror: docSettings.exportMirror === true
    };
  
-@@ -1456,12 +1567,13 @@
+   if (docSettings.showExportDialog !== false) {
+@@ -1456,14 +1578,16 @@
        log("export cancelled");
        return;
      }
 -    Object.assign(cfg, { name: choice.name, discName: choice.discName, format: choice.format, disc: choice.disc, copy: choice.copy });
-+    Object.assign(cfg, { format: choice.format, disc: choice.disc, names: choice.names, copy: choice.copy });
++    Object.assign(cfg, { format: choice.format, disc: choice.disc, names: choice.names, copy: choice.copy, mirror: !!choice.mirror });
      const changes = {
 -      exportName: cfg.name === plan.baseName ? undefined : cfg.name,
 -      exportDiscName: cfg.discName === plan.baseName + "_skydisc" ? undefined : cfg.discName,
@@ -763,9 +788,13 @@
 +      exportName: undefined,
 +      exportDiscName: undefined,
        // { on, path }: after saving, also copy the EXR into this folder
-       exportCopyTo: cfg.copy && cfg.copy.path ? { on: !!cfg.copy.on, path: cfg.copy.path } : undefined
+-      exportCopyTo: cfg.copy && cfg.copy.path ? { on: !!cfg.copy.on, path: cfg.copy.path } : undefined
++      exportCopyTo: cfg.copy && cfg.copy.path ? { on: !!cfg.copy.on, path: cfg.copy.path } : undefined,
++      exportMirror: cfg.mirror ? true : undefined
      };
-@@ -1474,7 +1586,7 @@
+     if (choice.hide) {
+       changes.showExportDialog = false;
+@@ -1474,7 +1598,7 @@
      if (keys.some((k) => JSON.stringify(changes[k]) !== JSON.stringify(docSettings[k]))) await updateDocSettings(srcDoc, changes);
    }
    const format = cfg.format;
@@ -774,3 +803,22 @@
    if (docSettings.showExportDialog === false) {
      const exists = !!(existingDate && (await getEntryOrNull(existingDate, outName + ".exr")));
      if (exists && !(await confirmOverwrite(`${plan.skyboxFolderPath}/out/${plan.dateFolder}/${outName}.exr`))) {
+@@ -1588,6 +1712,18 @@
+       }
+       } // equirect
+ 
++      // Mirror: flip the temp document's canvas both ways (exact pixel move,
++      // no resampling; the source document is never touched).
++      if (cfg.mirror) {
++        step = "mirroring";
++        await action.batchPlay(["horizontal", "vertical"].map((axis) => ({
++          _obj: "flip",
++          _target: [{ _ref: "document", _id: outDoc.id }],
++          axis: { _enum: "orientation", _value: axis }
++        })), { synchronousExecution: true });
++        log("export: mirrored horizontally + vertically");
++      }
++
+       // Flatten so the EXR has no alpha channel.
+       step = "flattening";
+       await action.batchPlay(
