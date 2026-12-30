@@ -1,0 +1,275 @@
+--- a/plugin/index.html
++++ b/plugin/index.html
+@@ -675,6 +675,11 @@
+         <sp-checkbox id="exportMirrorH">Horizontal</sp-checkbox>
+         <sp-checkbox id="exportMirrorV" style="margin-left: 14px">Vertical</sp-checkbox>
+       </div>
++      <div class="xrow" style="margin-top: 6px" title="Also writes name.png beside the EXR: 8-bit sRGB at the document's exposure, brighter values clipped">
++        <span class="xflabel">Also</span>
++        <sp-checkbox id="exportPngCheck">Save PNG</sp-checkbox>
++        <span class="xhint">8-bit sRGB, highlights clipped</span>
++      </div>
+     </div>
+     <div class="esec">
+       <div class="xrow">
+--- a/plugin/index.js
++++ b/plugin/index.js
+@@ -7,7 +7,7 @@
+ const DEFAULT_PREVIEW = { resolution: "2k", color: "srgb", exposure: 0 };
+ const PANEL_ID = "equirectPanel"; // must match manifest.json entrypoints[0].id
+ const MC_KEY_FILENAME = "mooncloud.json";
+-const BUILD = "2026-12-29 mooncloud-review-self-hosted + export dialog v6.3 (mirror H/V)"; // logged at startup, to confirm which copy is loaded
++const BUILD = "2026-12-29 mooncloud-review-self-hosted + export dialog v6.4 (png)"; // logged at startup, to confirm which copy is loaded
+ 
+ // ---------- Mooncloud API key storage ----------
+ // The webview's localStorage throws "Storage is not supported" (UXP
+@@ -1181,11 +1181,12 @@
+     disc: { ...init.disc },
+     names: { ...(init.names || {}) },
+     copy: { on: !!(init.copy && init.copy.on), path: (init.copy && init.copy.path) || "" },
+-    mirror: { h: !!(init.mirror && init.mirror.h), v: !!(init.mirror && init.mirror.v) }
++    mirror: { h: !!(init.mirror && init.mirror.h), v: !!(init.mirror && init.mirror.v) },
++    png: !!init.png
+   };
+   if (!discApi) state.key = "equirect";
+   if (!dlg || typeof dlg.uxpShowModal !== "function") {
+-    return { format: state.key === "equirect" ? "equirect" : "disc", disc: { ...state.disc, centre: state.key === "equirect" ? state.disc.centre : state.key }, names: state.names, copy: state.copy, mirror: state.mirror, hide: false };
++    return { format: state.key === "equirect" ? "equirect" : "disc", disc: { ...state.disc, centre: state.key === "equirect" ? state.disc.centre : state.key }, names: state.names, copy: state.copy, mirror: state.mirror, png: state.png, hide: false };
+   }
+   const $ = (id) => document.getElementById(id);
+   const pick = (groupId, value) => {
+@@ -1270,7 +1271,8 @@
+       (state.names[k] || exportAutoName(plan.baseName, k, state.disc.size)).toLowerCase() === name.toLowerCase());
+     $("exportClash").hidden = !clash.length;
+     $("exportClash").textContent = clash.length ? `Same name as ${clash.map((k) => labels[k]).join(", ")}` : "";
+-    $("exportOverwrite").hidden = !(existingDateFolder && (await getEntryOrNull(existingDateFolder, name + ".exr")));
++    const outExists = async (folder, n) => !!(await getEntryOrNull(folder, n + ".exr")) || (state.png && !!(await getEntryOrNull(folder, n + ".png")));
++    $("exportOverwrite").hidden = !(existingDateFolder && (await outExists(existingDateFolder, name)));
+     state.copy.on = !!copyCheck.checked && !!state.copy.path;
+     const copyEl = $("exportCopyPath");
+     copyEl.textContent = state.copy.path ? shortPath(state.copy.path, 2) + "/" : "no folder chosen";
+@@ -1279,7 +1281,7 @@
+     let there = false;
+     if (state.copy.on) {
+       try {
+-        there = !!(await getEntryOrNull(await fs.getEntryWithUrl(toFileUrl(state.copy.path)), name + ".exr"));
++        there = await outExists(await fs.getEntryWithUrl(toFileUrl(state.copy.path)), name);
+       } catch (err) {
+         copyEl.textContent += "  (not found on this machine)";
+       }
+@@ -1347,6 +1349,9 @@
+   mirrorV.checked = state.mirror.v;
+   mirrorH.onchange = () => { state.mirror.h = !!mirrorH.checked; refresh(); };
+   mirrorV.onchange = () => { state.mirror.v = !!mirrorV.checked; refresh(); };
++  const pngCheck = $("exportPngCheck");
++  pngCheck.checked = state.png;
++  pngCheck.onchange = () => { state.png = !!pngCheck.checked; refresh(); };
+   $("exportCopyPick").onclick = async () => {
+     try {
+       const folder = await fs.getFolder();
+@@ -1373,12 +1378,14 @@
+   state.disc.yawDeg = clampNum(yawNum.value, -360, 360, state.disc.yawDeg);
+   state.copy.on = !!copyCheck.checked && !!state.copy.path;
+   state.mirror = { h: !!mirrorH.checked, v: !!mirrorV.checked };
++  state.png = !!pngCheck.checked;
+   return {
+     format: state.key === "equirect" ? "equirect" : "disc",
+     disc: { ...state.disc, centre: state.key === "equirect" ? (state.disc.centre || "zenith") : state.key },
+     names: { ...state.names },
+     copy: { ...state.copy },
+     mirror: { ...state.mirror },
++    png: state.png,
+     hide: !!hideBox.checked
+   };
+ }
+@@ -1484,8 +1491,8 @@
+ // app.documents.add() can resolve to null instead of throwing (seen on Mac,
+ // e.g. when the master's colour profile name isn't installed there). Retry
+ // without the profile, then fall back to batchPlay "make" + activeDocument.
+-async function createExportDoc(width, height, profile) {
+-  const base = { width, height, resolution: 72, mode: "RGBColorMode", fill: "transparent", depth: 32 };
++async function createExportDoc(width, height, profile, depth = 32) {
++  const base = { width, height, resolution: 72, mode: "RGBColorMode", fill: "transparent", depth };
+   const attempts = profile ? [{ ...base, profile }, base] : [base];
+   for (const opts of attempts) {
+     try {
+@@ -1510,7 +1517,7 @@
+         width: { _unit: "pixelsUnit", _value: width },
+         height: { _unit: "pixelsUnit", _value: height },
+         resolution: { _unit: "densityUnit", _value: 72 },
+-        depth: 32,
++        depth,
+         fill: { _enum: "fill", _value: "transparent" }
+       }
+     }],
+@@ -1518,7 +1525,7 @@
+   );
+   const doc = app.activeDocument;
+   if (!doc || app.documents.length <= countBefore || doc.width !== width || doc.height !== height) {
+-    throw new Error("Photoshop couldn't create the temporary 32-bit export document");
++    throw new Error(`Photoshop couldn't create the temporary ${depth}-bit export document`);
+   }
+   log("temp export document created via batchPlay (profile: default)");
+   return doc;
+@@ -1555,6 +1562,7 @@
+   //   exportCopyTo  { on, path }: a second folder the saved EXR is copied to
+ //   exportMirror  { h, v }: the EXR is flipped horizontally and/or vertically
+ //                 (the game's shader flips it back); true (v6.2) = both
++//   exportPng     true: also write name.png (8-bit sRGB, clipped) beside the EXR
+   // Older documents may have exportName (equirect) / exportDiscName (the disc
+   // of their exportDisc.centre): read once and folded into exportNames.
+   const discApi = globalThis.MooncloudSkyDome;
+@@ -1574,7 +1582,8 @@
+     copy: { on: false, path: "", ...(docSettings.exportCopyTo || {}) },
+     // true = both (saved by v6.2)
+     mirror: docSettings.exportMirror === true ? { h: true, v: true }
+-      : { h: !!(docSettings.exportMirror && docSettings.exportMirror.h), v: !!(docSettings.exportMirror && docSettings.exportMirror.v) }
++      : { h: !!(docSettings.exportMirror && docSettings.exportMirror.h), v: !!(docSettings.exportMirror && docSettings.exportMirror.v) },
++    png: docSettings.exportPng === true
+   };
+ 
+   if (docSettings.showExportDialog !== false) {
+@@ -1583,7 +1592,7 @@
+       log("export cancelled");
+       return;
+     }
+-    Object.assign(cfg, { format: choice.format, disc: choice.disc, names: choice.names, copy: choice.copy, mirror: choice.mirror || { h: false, v: false } });
++    Object.assign(cfg, { format: choice.format, disc: choice.disc, names: choice.names, copy: choice.copy, mirror: choice.mirror || { h: false, v: false }, png: !!choice.png });
+     const changes = {
+       exportFormat: cfg.format === "disc" ? "disc" : undefined,
+       exportDisc: cfg.format === "disc" || docSettings.exportDisc ? cfg.disc : undefined,
+@@ -1592,7 +1601,8 @@
+       exportDiscName: undefined,
+       // { on, path }: after saving, also copy the EXR into this folder
+       exportCopyTo: cfg.copy && cfg.copy.path ? { on: !!cfg.copy.on, path: cfg.copy.path } : undefined,
+-      exportMirror: cfg.mirror.h || cfg.mirror.v ? { h: !!cfg.mirror.h, v: !!cfg.mirror.v } : undefined
++      exportMirror: cfg.mirror.h || cfg.mirror.v ? { h: !!cfg.mirror.h, v: !!cfg.mirror.v } : undefined,
++      exportPng: cfg.png ? true : undefined
+     };
+     if (choice.hide) {
+       changes.showExportDialog = false;
+@@ -1605,7 +1615,7 @@
+   const format = cfg.format;
+   const outName = exportNameFor(cfg, plan.baseName);
+   if (docSettings.showExportDialog === false) {
+-    const exists = !!(existingDate && (await getEntryOrNull(existingDate, outName + ".exr")));
++    const exists = !!(existingDate && ((await getEntryOrNull(existingDate, outName + ".exr")) || (cfg.png && (await getEntryOrNull(existingDate, outName + ".png")))));
+     if (exists && !(await confirmOverwrite(`${plan.skyboxFolderPath}/out/${plan.dateFolder}/${outName}.exr`))) {
+       log("export cancelled, existing file kept");
+       return;
+@@ -1618,6 +1628,9 @@
+   const outFolder = await getOrCreateFolder(skyboxFolder, "out");
+   const dateFolder = await getOrCreateFolder(outFolder, plan.dateFolder);
+   const exrFile = await dateFolder.createFile(plan.exrName, { overwrite: true });
++  const pngName = outName + ".png";
++  const pngFile = cfg.png ? await dateFolder.createFile(pngName, { overwrite: true }) : null;
++  let pngError = null;
+ 
+   await core.executeAsModal(async (executionContext) => {
+     const srcW = plan.srcWidth, srcH = plan.srcHeight;
+@@ -1751,6 +1764,19 @@
+         { synchronousExecution: true, dialogOptions: "dontDisplay" }
+       );
+       log(`EXR written: ${exrFile.nativePath}`);
++
++      // PNG: its own temp 8-bit doc, filled from the finished (mirrored)
++      // EXR doc. A failure here keeps the EXR and is reported at the end.
++      if (pngFile) {
++        step = "saving PNG";
++        try {
++          await writePngCopy(outDoc, pngFile, executionContext);
++          log(`PNG written: ${pngFile.nativePath}`);
++        } catch (err) {
++          pngError = describeError(err);
++          log(`ERROR PNG failed (the EXR is saved): ${pngError}`, true);
++        }
++      }
+     } catch (err) {
+       throw new Error(`${step}: ${describeError(err)}`);
+     } finally {
+@@ -1768,6 +1794,8 @@
+     }
+   }, { commandName: "Export skybox EXR" });
+ 
++  const exportedWhat = () => plan.exrName + (pngFile && !pngError ? ` + ${pngName}` : "");
++  const pngNote = () => (pngError ? `. PNG FAILED: ${pngError}` : "");
+   // Copy to: a second location. The export above is already saved, so a
+   // failure here (folder missing on this machine, no access...) only skips the copy.
+   if (cfg.copy && cfg.copy.on && cfg.copy.path) {
+@@ -1776,14 +1804,73 @@
+       const copyFolder = await fs.getEntryWithUrl(toFileUrl(cfg.copy.path));
+       await exrFile.copyTo(copyFolder, { overwrite: true });
+       log(`EXR copied to ${target}`);
+-      showToast(`Exported ${plan.exrName} to out/${plan.dateFolder} and copied to ${cfg.copy.path}`, dateFolder.nativePath);
++      if (pngFile && !pngError) {
++        await pngFile.copyTo(copyFolder, { overwrite: true });
++        log(`PNG copied to ${cfg.copy.path}/${pngName}`);
++      }
++      showToast(`Exported ${exportedWhat()} to out/${plan.dateFolder} and copied to ${cfg.copy.path}${pngNote()}`, dateFolder.nativePath);
+     } catch (err) {
+       log(`ERROR copy to ${target} failed (the export itself is saved): ${describeError(err)}`, true);
+-      showToast(`Exported ${plan.exrName} to out/${plan.dateFolder}, but the copy to ${cfg.copy.path} FAILED: ${describeError(err)}`, dateFolder.nativePath);
++      showToast(`Exported ${exportedWhat()} to out/${plan.dateFolder}${pngNote()}, but the copy to ${cfg.copy.path} FAILED: ${describeError(err)}`, dateFolder.nativePath);
+     }
+     return;
+   }
+-  showToast(`Exported ${plan.exrName} to out/${plan.dateFolder}`, dateFolder.nativePath);
++  showToast(`Exported ${exportedWhat()} to out/${plan.dateFolder}${pngNote()}`, dateFolder.nativePath);
++}
++
++// 32-bit linear (the export doc) -> 8-bit sRGB PNG: sRGB transfer curve,
++// clipped at 1.0 (no tone mapping), read and written in bands.
++function linearToSrgb8(v) {
++  if (!(v > 0)) return 0;
++  if (v >= 1) return 255;
++  const e = v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
++  return Math.round(e * 255);
++}
++
++async function writePngCopy(srcDoc, pngFile, executionContext) {
++  const W = srcDoc.width, H = srcDoc.height;
++  const pngDoc = await createExportDoc(W, H, "sRGB IEC61966-2.1", 8);
++  try {
++    const layerId = pngDoc.layers[0].id;
++    const lut = new Uint8Array(4097); // 0..1 in 4096 steps, finer near black below
++    for (let i = 0; i <= 4096; i++) lut[i] = linearToSrgb8(i / 4096);
++    const enc = (v) => (v < 0.0625 ? linearToSrgb8(v) : v >= 1 ? 255 : lut[Math.round(v * 4096)]);
++    for (let b0 = 0; b0 < H; b0 += EXPORT_BAND_ROWS) {
++      if (executionContext.isCancelled) throw new Error("Export cancelled");
++      const b1 = Math.min(H, b0 + EXPORT_BAND_ROWS);
++      const res = await imaging.getPixels({ documentID: srcDoc.id, sourceBounds: { left: 0, top: b0, right: W, bottom: b1 }, componentSize: 32 });
++      const img = res.imageData;
++      const src = await img.getData();
++      const comps = img.components;
++      const n = W * (b1 - b0);
++      const out = new Uint8Array(n * 3);
++      for (let i = 0, si = 0, oi = 0; i < n; i++, si += comps, oi += 3) {
++        out[oi] = enc(src[si]);
++        out[oi + 1] = enc(src[si + 1]);
++        out[oi + 2] = enc(src[si + 2]);
++      }
++      if (typeof img.dispose === "function") img.dispose();
++      const data = await imaging.createImageDataFromBuffer(out, { width: W, height: b1 - b0, components: 3, componentSize: 8, colorSpace: "RGB" });
++      await imaging.putPixels({ documentID: pngDoc.id, layerID: layerId, imageData: data, targetBounds: { left: 0, top: b0 }, replace: false });
++      if (typeof data.dispose === "function") data.dispose();
++    }
++    await action.batchPlay([{ _obj: "flattenImage", _target: [{ _ref: "document", _id: pngDoc.id }] }], { synchronousExecution: true });
++    const token = await fs.createSessionToken(pngFile);
++    await action.batchPlay([{
++      _obj: "save",
++      _target: [{ _ref: "document", _id: pngDoc.id }],
++      as: { _obj: "PNGFormat", method: { _enum: "PNGMethod", _value: "quick" } },
++      in: { _path: token, _kind: "local" },
++      copy: true,
++      lowerCase: true
++    }], { synchronousExecution: true, dialogOptions: "dontDisplay" });
++  } finally {
++    try {
++      await pngDoc.closeWithoutSaving();
++    } catch (err) {
++      log(`couldn't close temp PNG document: ${describeError(err)}`, true);
++    }
++  }
+ }
+ 
+ // The UXP webview message bridge does not preserve TypedArray/ArrayBuffer
