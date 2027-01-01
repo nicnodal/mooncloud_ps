@@ -82,7 +82,8 @@ bool loadDescriptor(FilterRecordPtr fr, EquirectParams& p) {
   PIDescriptorParameters* d = fr->descriptorParameters;
   if (!d || !d->descriptor || !d->readDescriptorProcs) return false;
   ReadDescriptorProcs* r = d->readDescriptorProcs;
-  PIReadDescriptor token = r->openReadDescriptorProc(d->descriptor, nullptr);
+  DescriptorKeyID keys[] = {mcKeyYaw, mcKeyPitch, mcKeyRoll, mcKeySampling, mcKeyLayout, 0};
+  PIReadDescriptor token = r->openReadDescriptorProc(d->descriptor, keys);
   if (!token) return false;
   DescriptorKeyID key = 0; DescriptorTypeID type = 0; int32 flags = 0;
   while (r->getKeyProc(token, &key, &type, &flags)) {

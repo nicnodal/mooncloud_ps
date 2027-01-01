@@ -2,12 +2,14 @@
 //   fake_host.exe            automatic checks
 //   fake_host.exe ui [img]   opens the dialog on a test panorama
 #include "PIFilter.h"
+#include "PIActions.h"
 #include "equirect_transform.h"
 #include "terminology.h"
 #include <cstdio>
 #include <cstring>
 #include <map>
 #include <string>
+#include <thread>
 typedef void (*Main)(const int16, FilterRecordPtr, intptr_t*, int16*);
 static FilterRecord fr; static BigDocumentStruct big; static PIDescriptorParameters dp; static HandleProcs hp; static ReadDescriptorProcs rp; static WriteDescriptorProcs wp;
 static int W, H, C, D; static std::vector<uint8_t> src, dst, inBuf, outBuf; static VRect pend; static int pendPlane; static int abortAfter;
@@ -19,6 +21,8 @@ static Handle hnew(int32 n) { return (Handle) new H_{(char*)calloc(1, n), n}; }
 static void hdel(Handle h) { free(((H_*)h)->p); delete (H_*)h; }
 typedef std::map<uint32_t, double> Desc;
 static Desc* stored; static Desc::iterator it, cur; static Desc* writing;
+// The SDK's own constructor order is left, top, right, bottom: name the fields.
+static VRect box(int t, int l, int b, int r) { VRect v; v.top = t; v.left = l; v.bottom = b; v.right = r; return v; }
 static bool empty(const VRect& r) { return r.top >= r.bottom || r.left >= r.right; }
 static void flush() {
   if (empty(pend)) return;
@@ -49,7 +53,7 @@ static void setup(int w, int h, int c, int d, bool layer) {
   fr = {}; big = {}; fr.planes = (int16)c; fr.depth = d; fr.bigDocumentData = &big; fr.handleProcs = &hp; fr.descriptorParameters = &dp; fr.advanceState = advance;
   if (layer) { fr.inLayerPlanes = fr.outLayerPlanes = (int16)(c - 1); fr.inTransparencyMask = fr.outTransparencyMask = 1; }
   fr.abortProc = [] () -> unsigned char { return abortAfter >= 0 && abortAfter-- == 0; };
-  big.imageSize32 = {h, w}; big.filterRect32 = {0, 0, h, w};
+  big.imageSize32.v = h; big.imageSize32.h = w; big.filterRect32 = box(0, 0, h, w);
 }
 static void put(int x, int y, int c, double v) {
   size_t i = ((size_t)y * W + x) * C + c;
@@ -59,10 +63,12 @@ static int16 drive(Main m, bool menu, intptr_t& data) {
   int16 r = 0; dst = src;
   auto call = [&](int s) { big.PluginUsing32BitCoordinates = 0; m((int16)s, &fr, &data, &r); return r == 0; };
   if (menu && !call(filterSelectorParameters)) return r;
-  if (!call(filterSelectorPrepare) || !call(filterSelectorStart)) return r;
+  if (!call(filterSelectorPrepare) || !call(filterSelectorStart)) { std::printf("      selector failed: %d\n", r); return r; }
   int guard = 0;
   while (!empty(big.inRect32) || !empty(big.outRect32)) { if (++guard > 9) { ok(false, "Continue ends the filter"); break; } advance(); if (!call(filterSelectorContinue)) return r; }
-  flush(); call(filterSelectorFinish); return r;
+  flush(); call(filterSelectorFinish);
+  if (r) std::printf("      result %d\n", r);
+  return r;
 }
 int main(int argc, char**) {
   hp.newProc = hnew; hp.disposeProc = hdel; hp.getSizeProc = [](Handle h) { return ((H_*)h)->n; }; hp.lockProc = [](Handle h, unsigned char) -> Ptr { return ((H_*)h)->p; }; hp.unlockProc = [](Handle) {};
@@ -111,7 +117,7 @@ int main(int argc, char**) {
     for (int i = 0; i < W * H; ++i) { hi = std::max(hi, d[i * 4]); lowA = std::min(lowA, d[i * 4 + 3]); }
     ok(r == 0 && hi < 2.001f && lowA == 0, "half equirect with alpha: no hidden colour bleed"); }
   { // taller than 2:1 and a selection
-    setup(300, 200, 3, 8, false); for (size_t i = 0; i < src.size(); ++i) src[i] = (uint8_t)rand(); big.filterRect32 = {10, 20, 190, 90};
+    setup(300, 200, 3, 8, false); for (size_t i = 0; i < src.size(); ++i) src[i] = (uint8_t)rand(); big.filterRect32 = box(10, 20, 190, 90);
     give({{mcKeyYaw, 90}}); int16 r = drive(m, false, data); bool out = true, in = false;
     for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) { bool same = !memcmp(&src[(y * W + x) * 3], &dst[(y * W + x) * 3], 3); bool sel = x >= 20 && x < 90 && y >= 10 && y < 150; if (!sel) out &= same; else in |= !same; }
     ok(r == 0 && out && in, "only the selection inside the top 2:1 changes"); }
@@ -119,6 +125,6 @@ int main(int argc, char**) {
   { // Last Filter: settings come from the parameters handle, no dialog
     setup(360, 180, 3, 8, false); for (size_t i = 0; i < src.size(); ++i) src[i] = (uint8_t)rand();
     give({{mcKeyYaw, 10}}); drive(m, false, data); auto first = dst; dp.descriptor = nullptr; int16 r = drive(m, false, data); ok(r == 0 && dst == first && dst != src, "Last Filter repeats the stored settings"); }
-  if (argc == 1) { setup(8192, 4096, 4, 32, true); give({{mcKeyPitch, 30}, {mcKeyYaw, 20}}); DWORD t = GetTickCount(); int16 r = drive(m, false, data); char s[99]; snprintf(s, 99, "8192x4096 32-bit layer in %.1f s on %lu threads", (GetTickCount() - t) / 1000., GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)); ok(r == 0, s); }
+  if (argc == 1) { setup(8192, 4096, 4, 32, true); give({{mcKeyPitch, 30}, {mcKeyYaw, 20}}); DWORD t = GetTickCount(); int16 r = drive(m, false, data); char s[99]; snprintf(s, 99, "8192x4096 32-bit layer in %.1f s on %lu threads", (GetTickCount() - t) / 1000., (unsigned long)std::thread::hardware_concurrency()); ok(r == 0, s); }
   std::printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails;
 }

@@ -4,14 +4,17 @@ Native filter, **Filter > Mooncloud > Equirectangular Transform...**, that rotat
 equirectangular layer in yaw, pitch and roll. It is written to work as a smart filter on a
 smart object. 8, 16 and 32 bits, RGB and grayscale.
 
-Status: Windows source only. It has run against a stand-in host (`test/fake_host.cpp`), not yet
-against Adobe's SDK or in Photoshop.
+Status: Windows only. Built against Adobe's 2027 SDK and tested in a stand-in host
+(`test/fake_host.cpp`), not yet in Photoshop.
 
-## Build (Windows)
-1. Install Visual Studio (or its Build Tools) with "Desktop development with C++".
-2. Download the **Photoshop Plug-in and Connection SDK** from Adobe's developer console (Adobe ID needed).
-3. `build_windows.bat "C:\path\to\sdk"` writes `build\MooncloudEquirect.8bf`.
-4. Copy it to `C:\Program Files\Common Files\Adobe\Plug-Ins\CC\` and restart Photoshop.
+## Install
+Copy `MooncloudEquirect.8bf` to `C:\Program Files\Common Files\Adobe\Plug-Ins\CC\` and restart Photoshop.
+
+## Build
+Needs the Photoshop Plug-in SDK, 2027 or later, from Adobe's developer console. Keep it out of this repository.
+- Windows: Visual Studio with "Desktop development with C++", then `build_windows.bat "C:\path\to\sdk"`. Not tried yet.
+- Linux: `PHOTOSHOP_SDK=/path/to/sdk test/run.sh` cross-builds with mingw-w64 and runs the tests under Wine.
+  The current .8bf comes from this route.
 
 ## Use
 - The layer is read against the **canvas**, so the canvas must be the panorama: 2:1, or taller, in
@@ -24,6 +27,6 @@ against Adobe's SDK or in Photoshop.
 
 ## Code
 - `core/equirect_transform.h`: maths, no Photoshop dependency.
-- `src/plugin.cpp`: Photoshop entry point. `src/ui_win.cpp`: dialog. `src/plugin.r`: PiPL.
-- `test/run.sh`: tests on Linux with mingw-w64 and Wine. `test/sdk_stub` is a hand-written
-  stand-in for Adobe's headers; never ship a build made with it.
+- `src/plugin.cpp`: Photoshop entry point. `src/ui_win.cpp`: dialog.
+- `src/PiPLs.json`: how Photoshop finds the filter (the 2027 SDK replaced .r files with this).
+  `src/plugin.rc` embeds it. Setting keys must match `src/terminology.h`.
