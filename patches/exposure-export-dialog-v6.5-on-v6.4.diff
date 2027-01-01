@@ -1,0 +1,287 @@
+--- a/plugin/index.html
++++ b/plugin/index.html
+@@ -680,6 +680,13 @@
+         <sp-checkbox id="exportPngCheck">Save PNG</sp-checkbox>
+         <span class="xhint">8-bit sRGB, highlights clipped</span>
+       </div>
++      <div class="xrow" style="margin-top: 6px" title="Also writes name_fog.png: the equirect at 1024x512, blurred (seamless across the wrap), 8-bit sRGB. Always equirectangular, whatever the format.">
++        <span class="xflabel"></span>
++        <sp-checkbox id="exportFogCheck">Fog PNG</sp-checkbox>
++        <span class="xhint">1024 x 512 equirect, blur</span>
++        <sp-textfield class="xnum" id="exportFogBlur" type="number" style="margin-left: 6px"></sp-textfield>
++        <span class="xhint" style="margin-left: 4px">px</span>
++      </div>
+     </div>
+     <div class="esec">
+       <div class="xrow">
+--- a/plugin/index.js
++++ b/plugin/index.js
+@@ -7,7 +7,7 @@
+ const DEFAULT_PREVIEW = { resolution: "2k", color: "srgb", exposure: 0 };
+ const PANEL_ID = "equirectPanel"; // must match manifest.json entrypoints[0].id
+ const MC_KEY_FILENAME = "mooncloud.json";
+-const BUILD = "2026-12-29 mooncloud-review-self-hosted + export dialog v6.4 (png)"; // logged at startup, to confirm which copy is loaded
++const BUILD = "2026-12-29 mooncloud-review-self-hosted + export dialog v6.5 (fog png)"; // logged at startup, to confirm which copy is loaded
+ 
+ // ---------- Mooncloud API key storage ----------
+ // The webview's localStorage throws "Storage is not supported" (UXP
+@@ -1182,11 +1182,12 @@
+     names: { ...(init.names || {}) },
+     copy: { on: !!(init.copy && init.copy.on), path: (init.copy && init.copy.path) || "" },
+     mirror: { h: !!(init.mirror && init.mirror.h), v: !!(init.mirror && init.mirror.v) },
+-    png: !!init.png
++    png: !!init.png,
++    fog: { on: !!(init.fog && init.fog.on), blur: (init.fog && init.fog.blur) || EXPORT_FOG_BLUR }
+   };
+   if (!discApi) state.key = "equirect";
+   if (!dlg || typeof dlg.uxpShowModal !== "function") {
+-    return { format: state.key === "equirect" ? "equirect" : "disc", disc: { ...state.disc, centre: state.key === "equirect" ? state.disc.centre : state.key }, names: state.names, copy: state.copy, mirror: state.mirror, png: state.png, hide: false };
++    return { format: state.key === "equirect" ? "equirect" : "disc", disc: { ...state.disc, centre: state.key === "equirect" ? state.disc.centre : state.key }, names: state.names, copy: state.copy, mirror: state.mirror, png: state.png, fog: state.fog, hide: false };
+   }
+   const $ = (id) => document.getElementById(id);
+   const pick = (groupId, value) => {
+@@ -1352,6 +1353,10 @@
+   const pngCheck = $("exportPngCheck");
+   pngCheck.checked = state.png;
+   pngCheck.onchange = () => { state.png = !!pngCheck.checked; refresh(); };
++  const fogCheck = $("exportFogCheck"), fogBlur = $("exportFogBlur");
++  fogCheck.checked = state.fog.on;
++  fogBlur.value = String(state.fog.blur);
++  fogCheck.onchange = () => { state.fog.on = !!fogCheck.checked; };
+   $("exportCopyPick").onclick = async () => {
+     try {
+       const folder = await fs.getFolder();
+@@ -1379,6 +1384,7 @@
+   state.copy.on = !!copyCheck.checked && !!state.copy.path;
+   state.mirror = { h: !!mirrorH.checked, v: !!mirrorV.checked };
+   state.png = !!pngCheck.checked;
++  state.fog = { on: !!fogCheck.checked, blur: clampNum(fogBlur.value, 0, 128, state.fog.blur) };
+   return {
+     format: state.key === "equirect" ? "equirect" : "disc",
+     disc: { ...state.disc, centre: state.key === "equirect" ? (state.disc.centre || "zenith") : state.key },
+@@ -1386,6 +1392,7 @@
+     copy: { ...state.copy },
+     mirror: { ...state.mirror },
+     png: state.png,
++    fog: { ...state.fog },
+     hide: !!hideBox.checked
+   };
+ }
+@@ -1563,6 +1570,8 @@
+ //   exportMirror  { h, v }: the EXR is flipped horizontally and/or vertically
+ //                 (the game's shader flips it back); true (v6.2) = both
+ //   exportPng     true: also write name.png (8-bit sRGB, clipped) beside the EXR
++//   exportFog     { on, blur }: also write <equirect name>_fog.png, 1024x512
++//                 blurred equirect from the source (any format), blur in px
+   // Older documents may have exportName (equirect) / exportDiscName (the disc
+   // of their exportDisc.centre): read once and folded into exportNames.
+   const discApi = globalThis.MooncloudSkyDome;
+@@ -1583,7 +1592,8 @@
+     // true = both (saved by v6.2)
+     mirror: docSettings.exportMirror === true ? { h: true, v: true }
+       : { h: !!(docSettings.exportMirror && docSettings.exportMirror.h), v: !!(docSettings.exportMirror && docSettings.exportMirror.v) },
+-    png: docSettings.exportPng === true
++    png: docSettings.exportPng === true,
++    fog: { on: !!(docSettings.exportFog && docSettings.exportFog.on), blur: (docSettings.exportFog && docSettings.exportFog.blur) || EXPORT_FOG_BLUR }
+   };
+ 
+   if (docSettings.showExportDialog !== false) {
+@@ -1592,7 +1602,7 @@
+       log("export cancelled");
+       return;
+     }
+-    Object.assign(cfg, { format: choice.format, disc: choice.disc, names: choice.names, copy: choice.copy, mirror: choice.mirror || { h: false, v: false }, png: !!choice.png });
++    Object.assign(cfg, { format: choice.format, disc: choice.disc, names: choice.names, copy: choice.copy, mirror: choice.mirror || { h: false, v: false }, png: !!choice.png, fog: choice.fog || cfg.fog });
+     const changes = {
+       exportFormat: cfg.format === "disc" ? "disc" : undefined,
+       exportDisc: cfg.format === "disc" || docSettings.exportDisc ? cfg.disc : undefined,
+@@ -1602,7 +1612,8 @@
+       // { on, path }: after saving, also copy the EXR into this folder
+       exportCopyTo: cfg.copy && cfg.copy.path ? { on: !!cfg.copy.on, path: cfg.copy.path } : undefined,
+       exportMirror: cfg.mirror.h || cfg.mirror.v ? { h: !!cfg.mirror.h, v: !!cfg.mirror.v } : undefined,
+-      exportPng: cfg.png ? true : undefined
++      exportPng: cfg.png ? true : undefined,
++      exportFog: cfg.fog.on || cfg.fog.blur !== EXPORT_FOG_BLUR ? { on: !!cfg.fog.on, blur: cfg.fog.blur } : undefined
+     };
+     if (choice.hide) {
+       changes.showExportDialog = false;
+@@ -1631,6 +1642,10 @@
+   const pngName = outName + ".png";
+   const pngFile = cfg.png ? await dateFolder.createFile(pngName, { overwrite: true }) : null;
+   let pngError = null;
++  // fog follows the equirect's name, whatever format this export is
++  const fogName = exportNameFor({ ...cfg, format: "equirect" }, plan.baseName) + "_fog.png";
++  const fogFile = cfg.fog.on ? await dateFolder.createFile(fogName, { overwrite: true }) : null;
++  let fogError = null;
+ 
+   await core.executeAsModal(async (executionContext) => {
+     const srcW = plan.srcWidth, srcH = plan.srcHeight;
+@@ -1777,6 +1792,16 @@
+           log(`ERROR PNG failed (the EXR is saved): ${pngError}`, true);
+         }
+       }
++      if (fogFile) {
++        step = "saving fog PNG";
++        try {
++          await writeFogPng(srcDoc, plan, cfg, fogFile, executionContext);
++          log(`fog PNG written: ${fogFile.nativePath} (1024x512, blur ${cfg.fog.blur}px)`);
++        } catch (err) {
++          fogError = describeError(err);
++          log(`ERROR fog PNG failed (the EXR is saved): ${fogError}`, true);
++        }
++      }
+     } catch (err) {
+       throw new Error(`${step}: ${describeError(err)}`);
+     } finally {
+@@ -1794,8 +1819,8 @@
+     }
+   }, { commandName: "Export skybox EXR" });
+ 
+-  const exportedWhat = () => plan.exrName + (pngFile && !pngError ? ` + ${pngName}` : "");
+-  const pngNote = () => (pngError ? `. PNG FAILED: ${pngError}` : "");
++  const exportedWhat = () => plan.exrName + (pngFile && !pngError ? ` + ${pngName}` : "") + (fogFile && !fogError ? ` + ${fogName}` : "");
++  const pngNote = () => (pngError ? `. PNG FAILED: ${pngError}` : "") + (fogError ? `. Fog PNG FAILED: ${fogError}` : "");
+   // Copy to: a second location. The export above is already saved, so a
+   // failure here (folder missing on this machine, no access...) only skips the copy.
+   if (cfg.copy && cfg.copy.on && cfg.copy.path) {
+@@ -1808,6 +1833,10 @@
+         await pngFile.copyTo(copyFolder, { overwrite: true });
+         log(`PNG copied to ${cfg.copy.path}/${pngName}`);
+       }
++      if (fogFile && !fogError) {
++        await fogFile.copyTo(copyFolder, { overwrite: true });
++        log(`fog PNG copied to ${cfg.copy.path}/${fogName}`);
++      }
+       showToast(`Exported ${exportedWhat()} to out/${plan.dateFolder} and copied to ${cfg.copy.path}${pngNote()}`, dateFolder.nativePath);
+     } catch (err) {
+       log(`ERROR copy to ${target} failed (the export itself is saved): ${describeError(err)}`, true);
+@@ -1827,6 +1856,129 @@
+   return Math.round(e * 255);
+ }
+ 
++const EXPORT_FOG_W = 1024, EXPORT_FOG_H = 512, EXPORT_FOG_BLUR = 8;
++
++// Blur of a W x H RGB float equirect, in place: three box passes per axis
++// (close to a Gaussian of sigma = blur px). Horizontal passes wrap around the
++// 360 seam and widen towards the poles (1/cos(latitude), capped at the whole
++// width) so the blur covers the same angle everywhere; vertical ones clamp.
++function blurEquirect(rgb, W, H, sigma) {
++  if (!(sigma > 0)) return rgb;
++  const boxR = (sg) => Math.max(0, Math.round(Math.sqrt(12 * sg * sg / 3 + 1) / 2 - 0.5));
++  const tmp = new Float32Array(Math.max(W, H) * 3);
++  for (let y = 0; y < H; y++) {
++    const lat = ((y + 0.5) / H - 0.5) * Math.PI;
++    const r = Math.min(Math.floor((W - 1) / 2), boxR(sigma / Math.max(0.02, Math.cos(lat))));
++    if (!r) continue;
++    const row = y * W * 3, n = 2 * r + 1;
++    for (let pass = 0; pass < 3; pass++) {
++      for (let c = 0; c < 3; c++) {
++        let acc = 0;
++        for (let k = -r; k <= r; k++) acc += rgb[row + (((k % W) + W) % W) * 3 + c];
++        for (let x = 0; x < W; x++) {
++          tmp[x * 3 + c] = acc / n;
++          acc += rgb[row + ((x + r + 1) % W) * 3 + c] - rgb[row + (((x - r) % W) + W) % W * 3 + c];
++        }
++      }
++      rgb.set(tmp.subarray(0, W * 3), row);
++    }
++  }
++  const rv = boxR(sigma);
++  if (rv) {
++    for (let x = 0; x < W; x++) {
++      for (let pass = 0; pass < 3; pass++) {
++        for (let c = 0; c < 3; c++) {
++          const at = (y) => rgb[(Math.min(H - 1, Math.max(0, y)) * W + x) * 3 + c];
++          let acc = 0;
++          for (let k = -rv; k <= rv; k++) acc += at(k);
++          for (let y = 0; y < H; y++) {
++            tmp[y * 3 + c] = acc / (2 * rv + 1);
++            acc += at(y + rv + 1) - at(y - rv);
++          }
++        }
++        for (let y = 0; y < H; y++) {
++          const o = (y * W + x) * 3;
++          rgb[o] = tmp[y * 3]; rgb[o + 1] = tmp[y * 3 + 1]; rgb[o + 2] = tmp[y * 3 + 2];
++        }
++      }
++    }
++  }
++  return rgb;
++}
++
++// Fog PNG: the source's 2:1 equirect (visible layers, top 2:1 as the EXR),
++// area-averaged to 1024x512, blurred, mirrored like the EXR, 8-bit sRGB.
++async function writeFogPng(srcDoc, plan, cfg, fogFile, executionContext) {
++  const W = EXPORT_FOG_W, H = EXPORT_FOG_H, srcW = plan.srcWidth, srcH = plan.srcHeight;
++  const xw = areaWeights(srcW, W), yw = areaWeights(srcH, H);
++  const rgb = new Float32Array(W * H * 3);
++  const rowAcc = new Float32Array(srcW * 3);
++  const BAND = 4; // output rows per read (a few dozen source rows)
++  for (let b0 = 0; b0 < H; b0 += BAND) {
++    if (executionContext.isCancelled) throw new Error("Export cancelled");
++    const b1 = Math.min(H, b0 + BAND);
++    const r0 = yw[b0].i0, r1 = yw[b1 - 1].i0 + yw[b1 - 1].w.length;
++    const res = await imaging.getPixels({ documentID: srcDoc.id, sourceBounds: { left: 0, top: r0, right: srcW, bottom: r1 }, componentSize: 32 });
++    const img = res.imageData;
++    const src = await img.getData();
++    const comps = img.components;
++    if (typeof img.dispose === "function") img.dispose();
++    for (let y = b0; y < b1; y++) {
++      rowAcc.fill(0);
++      const { i0, w } = yw[y];
++      for (let j = 0; j < w.length; j++) {
++        let si = (i0 + j - r0) * srcW * comps;
++        for (let x = 0, ai = 0; x < srcW; x++, si += comps, ai += 3) {
++          rowAcc[ai] += src[si] * w[j]; rowAcc[ai + 1] += src[si + 1] * w[j]; rowAcc[ai + 2] += src[si + 2] * w[j];
++        }
++      }
++      for (let x = 0; x < W; x++) {
++        const { i0: cx, w: wx } = xw[x];
++        let r = 0, g = 0, b = 0;
++        for (let i = 0; i < wx.length; i++) { const ai = (cx + i) * 3; r += rowAcc[ai] * wx[i]; g += rowAcc[ai + 1] * wx[i]; b += rowAcc[ai + 2] * wx[i]; }
++        const o = (y * W + x) * 3;
++        rgb[o] = r; rgb[o + 1] = g; rgb[o + 2] = b;
++      }
++    }
++  }
++  blurEquirect(rgb, W, H, cfg.fog.blur);
++  const out = new Uint8Array(W * H * 3);
++  for (let y = 0; y < H; y++) {
++    const sy = cfg.mirror.v ? H - 1 - y : y;
++    for (let x = 0; x < W; x++) {
++      const sx = cfg.mirror.h ? W - 1 - x : x;
++      const si = (sy * W + sx) * 3, oi = (y * W + x) * 3;
++      out[oi] = linearToSrgb8(rgb[si]); out[oi + 1] = linearToSrgb8(rgb[si + 1]); out[oi + 2] = linearToSrgb8(rgb[si + 2]);
++    }
++  }
++  await savePng8(out, W, H, fogFile);
++}
++
++async function savePng8(bytes, W, H, pngFile) {
++  const doc = await createExportDoc(W, H, "sRGB IEC61966-2.1", 8);
++  try {
++    const data = await imaging.createImageDataFromBuffer(bytes, { width: W, height: H, components: 3, componentSize: 8, colorSpace: "RGB" });
++    await imaging.putPixels({ documentID: doc.id, layerID: doc.layers[0].id, imageData: data, targetBounds: { left: 0, top: 0 }, replace: false });
++    if (typeof data.dispose === "function") data.dispose();
++    await action.batchPlay([{ _obj: "flattenImage", _target: [{ _ref: "document", _id: doc.id }] }], { synchronousExecution: true });
++    const token = await fs.createSessionToken(pngFile);
++    await action.batchPlay([{
++      _obj: "save",
++      _target: [{ _ref: "document", _id: doc.id }],
++      as: { _obj: "PNGFormat", method: { _enum: "PNGMethod", _value: "quick" } },
++      in: { _path: token, _kind: "local" },
++      copy: true,
++      lowerCase: true
++    }], { synchronousExecution: true, dialogOptions: "dontDisplay" });
++  } finally {
++    try {
++      await doc.closeWithoutSaving();
++    } catch (err) {
++      log(`couldn't close temp PNG document: ${describeError(err)}`, true);
++    }
++  }
++}
++
+ async function writePngCopy(srcDoc, pngFile, executionContext) {
+   const W = srcDoc.width, H = srcDoc.height;
+   const pngDoc = await createExportDoc(W, H, "sRGB IEC61966-2.1", 8);
