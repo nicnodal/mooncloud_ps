@@ -4,8 +4,7 @@ Native filter, **Filter > Mooncloud > Equirectangular Transform...**, that rotat
 equirectangular layer in yaw, pitch and roll. It is written to work as a smart filter on a
 smart object. 8, 16 and 32 bits, RGB and grayscale.
 
-Status: Windows only. Built against Adobe's 2027 SDK and tested in a stand-in host
-(`test/fake_host.cpp`), not yet in Photoshop.
+Status: Windows only. Built against Adobe's 2027 SDK; Nic confirmed it works in Photoshop on 2027-01-01.
 
 ## Install
 Copy `MooncloudEquirect.8bf` to `C:\Program Files\Common Files\Adobe\Plug-Ins\CC\` and restart Photoshop.
