@@ -1,0 +1,94 @@
+--- a/plugin/index.html
++++ b/plugin/index.html
+@@ -440,6 +440,10 @@
+       margin-left: 8px;
+     }
+ 
++    #exportMirrorRow[hidden] {
++      display: none;
++    }
++
+     #exportClash {
+       color: #ff6a5a;
+     }
+@@ -670,7 +674,7 @@
+       </div>
+     </div>
+     <div class="esec">
+-      <div class="xrow" title="Flips the exported image (the in-game shader flips it back). The document is not changed.">
++      <div class="xrow" id="exportMirrorRow" title="Flips the exported disc image (the in-game shader flips it back). Discs only: the equirect and the fog PNG are never mirrored. The document is not changed.">
+         <span class="xflabel">Mirror</span>
+         <sp-checkbox id="exportMirrorH">Horizontal</sp-checkbox>
+         <sp-checkbox id="exportMirrorV" style="margin-left: 14px">Vertical</sp-checkbox>
+--- a/plugin/index.js
++++ b/plugin/index.js
+@@ -7,7 +7,7 @@
+ const DEFAULT_PREVIEW = { resolution: "2k", color: "srgb", exposure: 0 };
+ const PANEL_ID = "equirectPanel"; // must match manifest.json entrypoints[0].id
+ const MC_KEY_FILENAME = "mooncloud.json";
+-const BUILD = "2026-12-29 mooncloud-review-self-hosted + export dialog v6.5 (fog png)"; // logged at startup, to confirm which copy is loaded
++const BUILD = "2026-12-29 mooncloud-review-self-hosted + export dialog v6.6 (mirror discs only)"; // logged at startup, to confirm which copy is loaded
+ 
+ // ---------- Mooncloud API key storage ----------
+ // The webview's localStorage throws "Storage is not supported" (UXP
+@@ -1219,7 +1219,7 @@
+     const box = $("exportPreview");
+     const d = state.disc;
+     if (!isDisc()) {
+-      const top = state.mirror.v ? "#3a2f28" : "#3d78c4", bottom = state.mirror.v ? "#3d78c4" : "#3a2f28";
++      const top = "#3d78c4", bottom = "#3a2f28";
+       box.innerHTML = '<div style="width: 140px; height: 70px">' +
+         `<div style="height: 35px; background: ${top}"></div><div style="height: 1px; background: #f0b37a"></div>` +
+         `<div style="height: 34px; background: ${bottom}"></div></div>`;
+@@ -1258,8 +1258,9 @@
+     $("exportNameReset").hidden = auto;
+     $("exportEquiOpts").hidden = isDisc();
+     $("exportDiscOpts").hidden = !isDisc();
++    $("exportMirrorRow").hidden = !isDisc();
+     const size = state.disc.size;
+-    $("exportDims").textContent = (isDisc() ? `${state.key === "both" ? 2 * size : size} x ${size}` : `${EXPORT_WIDTH} x ${EXPORT_HEIGHT}`) + "  32-bit RGB" + (state.mirror.h || state.mirror.v ? `  mirrored ${state.mirror.h ? "H" : ""}${state.mirror.v ? "V" : ""}` : "");
++    $("exportDims").textContent = (isDisc() ? `${state.key === "both" ? 2 * size : size} x ${size}` : `${EXPORT_WIDTH} x ${EXPORT_HEIGHT}`) + "  32-bit RGB" + (isDisc() && (state.mirror.h || state.mirror.v) ? `  mirrored ${state.mirror.h ? "H" : ""}${state.mirror.v ? "V" : ""}` : "");
+     $("exportSrcSize").textContent = `${plan.srcWidth} x ${plan.srcHeight + plan.croppedRows}` + (plan.croppedRows > 0 ? ` (bottom ${plan.croppedRows} rows cropped)` : "");
+     $("exportResample").textContent = plan.srcWidth === EXPORT_WIDTH ? "None" : "Area average";
+     const warn = $("exportDiscWarn");
+@@ -1567,7 +1568,8 @@
+   //   exportNames   { equirect, zenith, nadir, both }: custom names only;
+   //                 a missing one follows the file name (+ _skydisc4096 etc.)
+   //   exportCopyTo  { on, path }: a second folder the saved EXR is copied to
+-//   exportMirror  { h, v }: the EXR is flipped horizontally and/or vertically
++//   exportMirror  { h, v }: a disc EXR (and its PNG) is flipped horizontally and/or vertically;
++//                 the equirect and the fog PNG never are
+ //                 (the game's shader flips it back); true (v6.2) = both
+ //   exportPng     true: also write name.png (8-bit sRGB, clipped) beside the EXR
+ //   exportFog     { on, blur }: also write <equirect name>_fog.png, 1024x512
+@@ -1747,7 +1749,8 @@
+ 
+       // Mirror: flip the temp document's canvas both ways (exact pixel move,
+       // no resampling; the source document is never touched).
+-      const axes = [cfg.mirror.h && "horizontal", cfg.mirror.v && "vertical"].filter(Boolean);
++      // Mirror is for the disc image only (Nic): the equirect is never flipped
++      const axes = format === "disc" ? [cfg.mirror.h && "horizontal", cfg.mirror.v && "vertical"].filter(Boolean) : [];
+       if (axes.length) {
+         step = "mirroring";
+         await action.batchPlay(axes.map((axis) => ({
+@@ -1907,7 +1910,7 @@
+ }
+ 
+ // Fog PNG: the source's 2:1 equirect (visible layers, top 2:1 as the EXR),
+-// area-averaged to 1024x512, blurred, mirrored like the EXR, 8-bit sRGB.
++// area-averaged to 1024x512, blurred, never mirrored, 8-bit sRGB.
+ async function writeFogPng(srcDoc, plan, cfg, fogFile, executionContext) {
+   const W = EXPORT_FOG_W, H = EXPORT_FOG_H, srcW = plan.srcWidth, srcH = plan.srcHeight;
+   const xw = areaWeights(srcW, W), yw = areaWeights(srcH, H);
+@@ -1944,9 +1947,9 @@
+   blurEquirect(rgb, W, H, cfg.fog.blur);
+   const out = new Uint8Array(W * H * 3);
+   for (let y = 0; y < H; y++) {
+-    const sy = cfg.mirror.v ? H - 1 - y : y;
++    const sy = y; // never mirrored: mirroring is for the disc image only
+     for (let x = 0; x < W; x++) {
+-      const sx = cfg.mirror.h ? W - 1 - x : x;
++      const sx = x;
+       const si = (sy * W + sx) * 3, oi = (y * W + x) * 3;
+       out[oi] = linearToSrgb8(rgb[si]); out[oi + 1] = linearToSrgb8(rgb[si + 1]); out[oi + 2] = linearToSrgb8(rgb[si + 2]);
+     }
